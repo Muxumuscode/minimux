@@ -2,12 +2,10 @@
 
 Turns the M5Stack TriviaPOD (TP-01-A) into a pocket assistant:
 
-- the risk score on a round gauge, with its 30-day history;
-- home solar with today's curve;
-- **Pocket, a little robot assistant**: hold the screen, ask a question in
-  English or Spanish, let go. It answers on screen and, in English, out loud
-  with a retro robot voice (SAM);
-- a buzz when the score moves into a new band.
+- **MiniMux, a little robot assistant**: hold the screen, ask a question in
+  English or Spanish, let go. It answers on screen and out loud;
+- optional data pages (a risk gauge, solar, or your own numbers) once you set a
+  feed in `src/Settings.h`.
 
 Everything is drawn with smooth (anti-aliased) Inter fonts and soft glows on
 true black, so the AMOLED shows deep blacks and the pixels that show nothing
@@ -15,7 +13,8 @@ stay off. Screens animate in (the gauge sweeps up, numbers count up, the
 history line draws itself); once settled only the moving parts (breathing
 glows, the sun's rays, twinkling stars, the robot's eyes) are redrawn.
 
-The optional dashboard pages read the feed set in `src/Settings.h`.
+Data comes from the public `GET /risk/device` endpoint, the same one the
+desk display uses. Plan and decisions: the build guide.
 
 ## Controls
 
@@ -40,8 +39,8 @@ or 10 min on USB. Any touch or button wakes it.
   `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free` first, then
   `google/gemini-2.5-flash-lite`, about $0.0002 per question), and returns a
   short answer plus a "speech" version with the numbers in words.
-- English answers are spoken by SAM on the pod (lib/SAM, no network).
-  Spanish answers are shown only (SAM can only speak English).
+- Answers are spoken by the natural cloud voice (through the brain) and, as the
+  fallback with no network, by eSpeak on the pod.
 - Limits: 150 questions and $0.50 per day (Worker vars).
 - On the Robot screen the radio stays connected (3 min after the last use,
   never with the screen off) so a question goes out at once.
@@ -71,18 +70,9 @@ On first start, or after holding the screen, the pod opens a hotspot
 Up to 3 networks are kept, newest first (for example home and work). They are
 stored only on the pod, never in this repo.
 
-## Build and flash (Windows)
+## Build and flash
 
-```
-python -m pip install --user esptool platformio
-cd pod
-python -m platformio run                       # build
-python -m platformio run -t upload --upload-port COM3
-```
-
-The pod enters download mode by itself over USB; no buttons are needed. The
-partition table is the 16 MB layout, so the upper 16 MB of the 32 MB flash
-keep the old stock data.
+See [`../docs/BUILD_GUIDE.md`](../docs/BUILD_GUIDE.md), steps 7a to 7d. **Never run a plain `platformio run -t upload`**: it would replace the dual-boot bootloader.
 
 ## Back up / restore the stock (Etermax trivia) firmware
 
@@ -153,20 +143,18 @@ firmware relies on.
 The local changes are listed under "Dual boot" below, plus the hotspot name
 `PocketMM-XXXX` instead of `Papwick-XXXX`.
 
-`lib/SAM/` is the SAM speech synthesizer (via ESP8266SAM). Its licence is
-unclear (abandonware); it is used here for a personal gadget only. See
-`lib/SAM/README.md`.
+`lib/espeak-ng/` is eSpeak NG (GPL-3.0-or-later); its licence files are kept next to it.
 
 Inter is © The Inter Project Authors, SIL Open Font License 1.1.
 
 ## Dual boot
 
 This firmware is built for the dual-boot layout in `partitions_dualboot.csv`
-(see `../POCKET_DUALBOOT_BACKLOG.md`):
+(see the build guide):
 
 - Pocket runs from the `pocket` app/test slot at **0x10000** (3.5 MB,
   since 2026-11-25: it took over the stock recovery app's area; see
-  `../POCKET_ASSISTANT_BACKLOG.md` Phase 0). Keep `firmware.bin` under
+  the build guide). Keep `firmware.bin` under
   3,670,016 bytes. The old slot at 0xD80000 is an unlisted spare area: writing
   there does nothing.
 - Its settings live in `pmm_nvs`; the stock firmware's `nvs` is never
@@ -174,7 +162,7 @@ This firmware is built for the dual-boot layout in `partitions_dualboot.csv`
 - "Play Trivia" (menu) writes the `pmm_boot` flag that the custom bootloader
   reads.
 
-Flashing is staged; see the backlog. Never run a plain `-t upload`, which
+Flashing is staged; see the build guide, step 7c. Never run a plain `-t upload`, which
 would write the default bootloader.
 
 Local changes to Papwick's library:

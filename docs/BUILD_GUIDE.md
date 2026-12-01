@@ -148,13 +148,18 @@ cd workers\pod-assistant
    ```powershell
    wrangler d1 migrations apply pod-memory --remote
    ```
-4. **Set the two secrets.** Make a long random string for the device token (40 or
-   more letters and digits) and keep it: the pod needs the same one in step 7.
+4. **Set the two secrets.** First make the device token (a random string). This
+   prints one; copy it, because the pod needs the same one in step 7:
+   ```powershell
+   node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"
+   ```
+   Then set the secrets. Wrangler asks you to paste each value, and nothing is
+   stored in the repo:
    ```powershell
    wrangler secret put POD_TOKEN
    wrangler secret put OPENROUTER_API_KEY
    ```
-   Wrangler asks you to paste each value. Nothing is stored in the repo.
+   `POD_TOKEN` is the token you just made; `OPENROUTER_API_KEY` is your OpenRouter key.
 5. **Deploy:**
    ```powershell
    wrangler deploy
@@ -265,22 +270,108 @@ If it answers "My brain did not answer", see Troubleshooting.
 
 ## 10. Optional extras
 
-- **Your own data pages** (a price, a number, anything): the brain accepts a feed
-  that returns `{"lines": ["Bitcoin price: $96,400", "Home solar: 2.8 kW"]}` (up
-  to 30 lines, each one fact). Put its address in `FEED_URL` and `FEED_LABEL` in the
-  brain's `wrangler.toml`. A dedicated page on the pod for a feed is planned and
-  not built yet.
-- **Google calendar, tasks and mail:** create a Google Cloud project in
-  *Personal mode* (so only your account can sign in, with no review), enable the
-  Gmail, Calendar and Tasks APIs, make a Web application OAuth client with the
-  redirect `https://pod-assistant.YOUR-ACCOUNT.workers.dev/google/callback`, put
-  its Client ID in `GOOGLE_CLIENT_ID`, and set `GOOGLE_CLIENT_SECRET` and
-  `GOOGLE_TOKEN_KEY` (a long random string) with `wrangler secret put`. MiniMux
-  never sends email; it only saves drafts. **(not yet tested by anyone else)**
-- **Claude connector** (`workers/pod-mcp`): lets Claude read and write the same
-  memory. It needs a GitHub OAuth app and its own deploy (`npm ci`, then
-  `wrangler deploy`). Set `ALLOWED_GITHUB_ID` to your numeric GitHub id so only
-  you can sign in. **(not yet tested by anyone else)**
+None of these are needed for a working MiniMux. Each one is **not yet tested by
+anyone else**. Google's and GitHub's pages change their wording from time to
+time, so if a button is called something else, look for the closest one.
+
+### 10a. Your own data (a price, a number, anything)
+
+The brain accepts a feed that returns:
+
+```json
+{"lines": ["Bitcoin price: $96,400", "Home solar: 2.8 kW"]}
+```
+
+Up to 30 lines, each one a short fact the assistant can use when you ask. Host it
+anywhere that serves JSON over https. Put its address in `FEED_URL` and a short
+description in `FEED_LABEL` (both in `workers\pod-assistant\wrangler.toml`), then
+`wrangler deploy` again. A dedicated page on the pod that shows a feed is planned
+and not built yet.
+
+### 10b. Google calendar, tasks and mail
+
+What it can do: read your calendars, add an event **only after you say yes**,
+read and search mail, and save a Gmail **draft** (it can never send: the send
+permission is not requested). It also keeps a Google Tasks list called "MiniMux"
+in step with your to-dos. Mail text is treated as data, never as instructions.
+
+1. **Create a Google Cloud project in "Personal mode."** In Google Cloud Console,
+   open the Auth Platform setup and choose Personal mode (the page is at
+   `console.cloud.google.com/auth/overview/personal` at the time of writing). Personal mode
+   means only your own account can sign in, with no app review and no 7-day token
+   expiry. You choose it once, when the project is created.
+2. **Turn on three APIs** in that project: Gmail API, Google Calendar API and
+   Google Tasks API.
+3. **Create an OAuth client** of type *Web application* with this authorized
+   redirect address (your own Worker address):
+   ```
+   https://pod-assistant.YOUR-ACCOUNT.workers.dev/google/callback
+   ```
+   Google shows the client **secret only once**: copy it now.
+4. **Give the brain the settings.** Put the Client ID (it is public) in
+   `GOOGLE_CLIENT_ID` in `wrangler.toml`. Make the lock key, which must be exactly
+   32 random bytes in base64, and set both secrets:
+   ```powershell
+   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+   wrangler secret put GOOGLE_CLIENT_SECRET
+   wrangler secret put GOOGLE_TOKEN_KEY
+   wrangler deploy
+   ```
+   `GOOGLE_CLIENT_SECRET` is the secret from step 3; `GOOGLE_TOKEN_KEY` is the
+   base64 line the first command printed. The brain uses the key to keep your
+   Google sign-in encrypted on Cloudflare.
+5. **Sign in once.** Ask the brain for a one-time link (valid 10 minutes), using
+   your device token, then open the link it returns in your browser and approve:
+   ```powershell
+   curl.exe -X POST -H "x-pod-token: YOUR_DEVICE_TOKEN" https://pod-assistant.YOUR-ACCOUNT.workers.dev/google/link
+   ```
+   The answer is `{"url": "...", "expiresInMin": 10}`. Open that `url`. You should
+   see "Google connected." Check any time with `GET /google/status`, and undo it
+   with `POST /google/disconnect` (same header).
+6. Try it: "what is on my calendar tomorrow?" or "add lunch with Ana on Friday at
+   1." It reads the event back and waits for your yes before adding it.
+
+Google ends access after you change your Google password or leave the sign-in
+unused for 6 months. When Google questions stop working, check
+`GET /google/status` and repeat step 5.
+
+### 10c. Claude connector (let Claude read and write the same memory)
+
+This lets Claude (claude.ai, the phone app, Claude Code) use MiniMux's memory and
+to-dos through a small Worker, `workers\pod-mcp`. Only **your** GitHub account can
+sign in.
+
+1. **Make a GitHub OAuth app:** GitHub, Settings, Developer settings, OAuth Apps,
+   New OAuth App. Homepage URL: `https://pod-mcp.YOUR-ACCOUNT.workers.dev`.
+   Authorization callback URL: `https://pod-mcp.YOUR-ACCOUNT.workers.dev/callback`.
+   Copy the Client ID and generate a client secret.
+2. **Find your numeric GitHub id** (a name can change hands; the number never does):
+   ```powershell
+   curl.exe https://api.github.com/users/YOUR-GITHUB-NAME
+   ```
+   Look for `"id": 12345678`.
+3. **Create its own sign-in storage** and fill in `workers\pod-mcp\wrangler.toml`:
+   ```powershell
+   cd workers\pod-mcp
+   wrangler kv namespace create OAUTH_KV
+   ```
+   Put the printed id under `OAUTH_KV`; put the **same** D1 `database_id` and
+   Vectorize index name you used for the brain (it shares the memory); fill in
+   `account_id`, your name, place and time zone as in step 6, `PUBLIC_BASE`
+   (`https://pod-mcp.YOUR-ACCOUNT.workers.dev`), `GITHUB_CLIENT_ID` and
+   `ALLOWED_GITHUB_ID`.
+4. **Install, set the secret, deploy:**
+   ```powershell
+   npm ci
+   wrangler secret put GITHUB_CLIENT_SECRET
+   wrangler deploy
+   ```
+5. **Add it in Claude:** Settings, Connectors, add a custom connector, with the
+   address `https://pod-mcp.YOUR-ACCOUNT.workers.dev/mcp`. Sign in with GitHub when
+   asked. Try: "what to-dos does MiniMux have?"
+
+Anything Claude writes that would change or forget an important fact waits for
+your approval in the phone app first.
 
 ## 11. Costs
 
