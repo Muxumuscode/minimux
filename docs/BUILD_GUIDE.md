@@ -73,11 +73,16 @@ PlatformIO's tool installer only works from PowerShell.
 4. **For the phone app:** JDK 17 and either Android Studio (easiest) or the
    Android command-line tools. Either way you need **Android SDK Platform 35**
    and **Build-Tools 34**, and you must accept Google's SDK licence once. Android
-   Studio offers both. With the command-line tools:
+   Studio's SDK Manager offers both and is the easiest place to accept the licence.
+   With the command-line tools, the older `sdkmanager` does it:
    ```powershell
    sdkmanager --licenses
    sdkmanager "platforms;android-35" "build-tools;34.0.0"
    ```
+   Newer command-line tools say `sdkmanager` is deprecated; their replacement is
+   `android sdk install platforms/android-35 build-tools/34.0.0` (run
+   `android sdk list` to see what is installed). If Gradle later says licences
+   have not been accepted, accept them in Android Studio's SDK Manager.
    Also check `JAVA_HOME` points to a Java folder that exists (`echo $env:JAVA_HOME`);
    if a Java update moved it, Gradle stops with "JAVA_HOME is set to an invalid
    directory".
