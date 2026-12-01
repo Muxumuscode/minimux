@@ -6,9 +6,11 @@ device. Take it one step at a time and do not skip the backup in step 5.
 
 > **Honest status.** Everything here was done by the author on Windows 11 with
 > one pod and one Android phone. Nobody else has followed this guide yet, so
-> expect a few rough spots, and please open an issue when one bites you. Steps
-> marked **(not yet tested by anyone else)** are the ones most likely to need
-> fixing. Mac and Linux should work for most steps but are untested.
+> expect a few rough spots, and please open an issue when one bites you. The
+> riskiest parts (the first-time dual boot in step 7c, and the optional extras in
+> step 10) work for the author but have never been followed by a second person, so
+> they are the most likely to need fixing. Mac and Linux should work for most
+> steps but are untested.
 
 ## 0. Read this first
 
@@ -200,7 +202,7 @@ installer ran outside PowerShell. Delete the half-installed folder
 The result is `pod\.pio\build\pod\firmware.bin` (about 2.4 MB; it must stay under
 3,670,016 bytes) and `pod\.pio\build\pod\partitions.bin`.
 
-### 7c. First-time dual boot **(not yet tested by anyone else)**
+### 7c. First-time dual boot **(works for the author; not yet tried by anyone else)**
 
 MiniMux lives next to the trivia game: turn the pod on and you get MiniMux; hold
 the **green button** while turning it on, or pick "Play Trivia" in the menu, and
@@ -270,9 +272,11 @@ If it answers "My brain did not answer", see Troubleshooting.
 
 ## 10. Optional extras
 
-None of these are needed for a working MiniMux. Each one is **not yet tested by
-anyone else**. Google's and GitHub's pages change their wording from time to
-time, so if a button is called something else, look for the closest one.
+None of these are needed for a working MiniMux. Each one **works for the author**;
+what nobody else has tried yet is following the steps below from a fresh account,
+so tell us where they were unclear. Google's and GitHub's pages change their
+wording from time to time, so if a button is called something else, look for the
+closest one.
 
 ### 10a. Your own data (a price, a number, anything)
 
