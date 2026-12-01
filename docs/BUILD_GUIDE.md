@@ -152,7 +152,12 @@ cd workers\pod-assistant
    wrangler vectorize create pod-facts --dimensions=1024 --metric=cosine
    ```
 2. **Open `wrangler.toml`** and fill in the `YOUR_...` placeholders:
-   - `account_id`: from the Cloudflare dashboard (right side of the Workers page).
+   - `account_id`: from the Cloudflare dashboard. Open **Compute, Workers & Pages**;
+     the **Account details** panel on the right shows your Account ID and your
+     workers.dev subdomain (blacked out here). The subdomain is the part in your
+     Worker's address, `pod-assistant.<subdomain>.workers.dev`.
+
+     <img src="images/cloudflare-account-id.png" alt="The Account details panel on Cloudflare's Workers and Pages page, with the Account ID and subdomain hidden" width="300">
    - the D1 `database_id` and the KV `id` from the previous commands.
    - under `[vars]`: `OWNER_NAME`, `OWNER_ABOUT`, `OWNER_PLACE`, `OWNER_LANGUAGES`
      and `TIMEZONE` (an IANA name like `America/New_York`; daylight saving is
@@ -184,7 +189,10 @@ cd workers\pod-assistant
    Put it in `PUBLIC_BASE` if you have not, and deploy once more.
 6. **Check it:** open `https://pod-assistant.YOUR-ACCOUNT.workers.dev/health` in a
    browser. You should see `"ok":true` and `"brain":true`. If `brain` is false the
-   OpenRouter key is missing.
+   OpenRouter key is missing. The model names after it can differ from this
+   example; that is normal.
+
+   <img src="images/cloudflare-health.png" alt="The brain's health page showing ok true and brain true" width="700">
 
 ## 7. Flash the pod
 
