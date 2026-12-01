@@ -400,6 +400,7 @@ The brain stops at the daily limits in `wrangler.toml` (`DAILY_ASKS`, `DAILY_USD
 | First build stops with `IncompatiblePlatform` | Known quirk. Run the same build command again. |
 | `does not appear to be a Python project` (tool-esptoolpy) | You are not in PowerShell. Delete `<tool folder>\packages\tool-esptoolpy` and build again from PowerShell. |
 | Build refuses a path | The path has a space. Use a space-free folder. |
+| You changed `custom_sdkconfig` but nothing changed | PlatformIO silently kept the old settings. Rename `pod\sdkconfig.pod` and `pod\sdkconfig.defaults` (both generated), build again (about 25 minutes plus one re-run), then check `<core_dir>\packages\framework-arduinoespressif32-libs\esp32s3\sdkconfig` shows your lines (for example `CONFIG_PM_ENABLE=y`, not `# CONFIG_PM_ENABLE is not set`). |
 | `PLATFORMIO_CORE_DIR` is set | It overrides the project's tool folder. Remove it (step 3.6). |
 | Build stops with "Secrets.h is missing" | Do step 7a. |
 | "My brain did not answer" | The token in `Secrets.h` differs from the Worker's `POD_TOKEN`, or the Worker address is wrong, or `/health` shows `brain:false`. |
