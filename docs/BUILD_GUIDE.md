@@ -270,11 +270,27 @@ python -m esptool --chip esp32s3 -p COM5 --after hard-reset write-flash 0x10000 
    and press Run with your phone plugged in (USB debugging on). From a command
    line: `.\gradlew.bat assembleDebug` (needs JDK 17 and the Android SDK), then
    install `app\build\outputs\apk\debug\app-debug.apk` on the phone.
-3. Allow the permissions the app asks for (Bluetooth, notifications, exact alarms
-   for reminders). The app has its own setup guide on first start.
+3. Allow what the app asks for. Android asks for Bluetooth and notifications. The
+   app's own setup guide then offers two more permissions, **Run in the
+   background** (keeps the link alive with the screen off) and **Reminders on time**
+   (exact alarms). Say yes to both: without them the link drops when the screen
+   turns off.
+
+   <img src="images/app-keep-it-running.png" alt="The app's Keep it running setup page with two permission buttons" width="260">
 4. **Pair:** on the pod, swipe up for the menu, open **Connections**, tap
    **Pair a phone** (open for 2 minutes). The pod shows a 6-digit code; type it
-   into MiniMux Link.
+   into MiniMux Link when Android asks. The app's own pairing page repeats these
+   steps (Settings, then Pairing help):
+
+   <img src="images/app-pair-with-your-pod.png" alt="The app's Pair with your pod page" width="260">
+5. **Check it:** when it works, the app's Home shows "Connected to your pod" with
+   the pod's battery, and Settings shows how the pod connects (Phone, Both or
+   Wi-Fi). Both is a good default: the phone first, the pod's saved Wi-Fi when the
+   phone is away.
+
+   <img src="images/app-home.png" alt="The app's Home screen: Connected to your pod, Pod 79%, Phone + Wi-Fi" width="260">
+   &nbsp;
+   <img src="images/app-settings.png" alt="The app's Settings screen" width="260">
 
 ## 9. Your first question
 
