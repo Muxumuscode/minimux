@@ -70,6 +70,7 @@ std::atomic<uint16_t> mtu{23};
 std::atomic<uint32_t> pairCode{0}, pairCodeAt{0};
 std::atomic<uint16_t> connHandle{0};
 std::atomic<bool> linkOn{true};          // false in "Wi-Fi only"
+std::atomic<bool> resting{false};        // link sleep: radio off with the screen off on battery
 std::atomic<uint32_t> pairUntil{0};      // millis() the pairing window closes (0 = closed)
 std::atomic<bool> refuse{false};         // drop the phone that is pairing (window closed)
 std::atomic<bool> forgetAsked{false};    // the app asked the pod to forget it
@@ -90,6 +91,18 @@ bool pairingOpenNow() {
   return u && static_cast<int32_t>(u - millis()) > 0;
 }
 
+// Searching for the phone (battery, 2026-11-30): the pod advertises so the phone can
+// find it. Fast (30-60 ms) is right while someone is using the pod or the phone was
+// just here; with the screen off and no phone for kAwayMs, one announcement every
+// 1.6-2 s is enough (the phone connects within a couple of seconds of coming back)
+// and the radio sleeps in between. Units: 0.625 ms.
+constexpr uint32_t kAwayMs = 60000;
+constexpr uint16_t kAdvFastMin = 0x30, kAdvFastMax = 0x60;
+constexpr uint16_t kAdvSlowMin = 0x0A00, kAdvSlowMax = 0x0C80;
+std::atomic<bool> screenOff{false};
+std::atomic<uint32_t> lastPhoneMs{0};  // last time a phone was connected (or start-up)
+bool advSlow = false;
+
 // the one request in flight
 std::atomic<uint8_t> curId{0};
 std::atomic<bool> respDone{false};
@@ -109,16 +122,18 @@ void resetLink() {
 class ServerCb : public BLEServerCallbacks {
   void onConnect(BLEServer*, ble_gap_conn_desc* desc) override {
     isConnected = true;
+    lastPhoneMs = millis();
     if (desc) connHandle = desc->conn_handle;
     LOG_INF(TAG, "phone connected (encrypted %d)", desc ? desc->sec_state.encrypted : -1);
     if (desc && desc->sec_state.encrypted && desc->sec_state.authenticated) isSecure = true;
   }
   void onDisconnect(BLEServer* s, ble_gap_conn_desc*) override {
     isConnected = false;
+    lastPhoneMs = millis();
     resetLink();
     respDone = true;  // wake a waiting request (it fails)
     LOG_INF(TAG, "phone disconnected");
-    if (linkOn) s->startAdvertising();
+    if (linkOn && !resting) s->startAdvertising();
   }
   void onMtuChanged(BLEServer*, ble_gap_conn_desc*, uint16_t m) override {
     mtu = m;
@@ -284,8 +299,11 @@ void begin() {
                                                    BLECharacteristic::PROPERTY_NOTIFY);
   statusC->setValue("{}");
   svc->start();
+  lastPhoneMs = millis();
   BLEAdvertising* adv = BLEDevice::getAdvertising();
   adv->addServiceUUID(kService);
+  adv->setMinInterval(kAdvFastMin);
+  adv->setMaxInterval(kAdvFastMax);
   adv->start();
   LOG_INF(TAG, "advertising, internal heap free %u",
           static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)));
@@ -294,12 +312,27 @@ void begin() {
 bool connected() { return isConnected; }
 
 void lowPower(bool on) {
+  screenOff = on;  // also decides how fast the pod searches for an absent phone (loop())
   if (!server || !isConnected) return;
   // intervals in 1.25 ms steps, timeout in 10 ms steps; the phone may adjust
   if (on) server->updateConnParams(connHandle.load(), 80, 160, 4, 600);  // 100-200 ms, may skip 4
   else server->updateConnParams(connHandle.load(), 12, 40, 0, 400);      // 15-50 ms
   LOG_INF(TAG, "link %s", on ? "slow (screen off)" : "quick");
 }
+void rest(bool on) {
+  if (resting.exchange(on) == on || !server) return;
+  BLEAdvertising* adv = BLEDevice::getAdvertising();
+  if (on) {
+    adv->stop();
+    if (isConnected) server->disconnect(connHandle.load());
+    LOG_INF(TAG, "link resting (screen off on battery)");
+  } else {
+    lastPhoneMs = millis();  // the "phone is away" timer starts fresh
+    if (linkOn) adv->start();
+    LOG_INF(TAG, "link awake");
+  }
+}
+bool isResting() { return resting; }
 bool ready() { return linkOn && isConnected && isSecure && phoneNet; }
 bool secure() { return isConnected && isSecure; }
 
@@ -313,7 +346,7 @@ void setEnabled(bool on) {
   if (linkOn.exchange(on) == on || !server) return;
   BLEAdvertising* adv = BLEDevice::getAdvertising();
   if (on) {
-    adv->start();
+    if (!resting) adv->start();
     LOG_INF(TAG, "link on");
   } else {
     pairUntil = 0;
@@ -326,6 +359,7 @@ bool enabled() { return linkOn; }
 
 void openPairing(uint32_t ms) {
   pairUntil = (millis() + ms) | 1;
+  resting = false;  // pairing is someone using the pod: the radio is on
   if (linkOn) BLEDevice::getAdvertising()->start();
   LOG_INF(TAG, "pairing window open");
 }
@@ -369,6 +403,18 @@ int takeReminderOff() { return remOff.exchange(0); }
 void loop() {
   if (refuse.exchange(false) && server && isConnected) server->disconnect(connHandle.load());
   if (forgetAsked.exchange(false)) forget();
+  if (server && linkOn && !resting && !isConnected) {
+    const bool slow = screenOff && !pairingOpenNow() && millis() - lastPhoneMs.load() > kAwayMs;
+    if (slow != advSlow) {
+      advSlow = slow;
+      BLEAdvertising* adv = BLEDevice::getAdvertising();
+      adv->stop();
+      adv->setMinInterval(slow ? kAdvSlowMin : kAdvFastMin);
+      adv->setMaxInterval(slow ? kAdvSlowMax : kAdvFastMax);
+      adv->start();
+      LOG_INF(TAG, "searching for the phone: %s", slow ? "slow (away, screen off)" : "fast");
+    }
+  }
   if (!statusC || !statusJson[0]) return;
   if (statusDirty.exchange(false) || millis() - statusAt > 5 * 60000UL) {
     statusAt = millis();

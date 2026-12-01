@@ -178,6 +178,10 @@ Local changes to Papwick's library:
 
 ## Building the dual-boot bootloader
 
+A ready-built copy is `pod/bootloader/bootloader.bin` (SHA-256 in
+`pod/bootloader/bootloader.bin.sha256`; it is the one running on the author's pod).
+You only need to build it yourself to change it.
+
 `pod/bootloader/` is an ESP-IDF **v4.4.7** project, the same version as the
 stock firmware. Only its `build/bootloader/bootloader.bin` is used; the
 override is in `bootloader_components/main/bootloader_start.c`.
@@ -200,6 +204,30 @@ python -m esptool --chip esp32s3 -p COM3 --after hard-reset write-flash 0x10000 
 ```
 
 The build is about 2.39 MB of the 3.5 MB slot (2026-11-25).
+
+**Build from PowerShell, with no `PLATFORMIO_CORE_DIR` set (2026-12-01).**
+- PlatformIO's tool installer only works from PowerShell: from Git Bash one tool
+  (`tool-esptoolpy`) installs half-way and the build stops with "does not
+  appear to be a Python project". If that happened, delete the half-installed
+  folder (`<core_dir>\packages\tool-esptoolpy`) and build again from PowerShell.
+- The `PLATFORMIO_CORE_DIR` environment variable beats `core_dir` in
+  platformio.ini. If it is set (check with `echo $env:PLATFORMIO_CORE_DIR`),
+  the build goes into that folder, and two projects sharing one folder keep
+  replacing each other's tools. Remove it, and give every other PlatformIO
+  project its own `core_dir` in its platformio.ini.
+- The very first build in a new folder takes about an hour (toolchain download
+  and a rebuild of the core libraries) and stops once with "IncompatiblePlatform";
+  run it again and it finishes. Later builds take a few minutes.
+- **Changed `custom_sdkconfig` in platformio.ini (power, Bluetooth, memory settings)?**
+  Make sure it really took effect, because PlatformIO can silently keep the old
+  one. Two generated, gitignored files hold the old settings: `pod/sdkconfig.pod`
+  (a leftover one wins over your new lines) and the hash on the first line of
+  `pod/sdkconfig.defaults` (while it matches, the core libraries are not rebuilt).
+  Rename both (not delete) and build again: it recompiles the libraries (about 25
+  minutes plus one re-run). Then check the result:
+  `<core_dir>\packages\framework-arduinoespressif32-libs\esp32s3\sdkconfig` must
+  show your lines, for example `CONFIG_PM_ENABLE=y` instead of
+  `# CONFIG_PM_ENABLE is not set`.
 
 **Paths with spaces:** the core rebuild (`custom_sdkconfig`) refuses paths with spaces. Build from a folder without spaces and keep PlatformIO's own folder space-free (`core_dir` in platformio.ini).
 

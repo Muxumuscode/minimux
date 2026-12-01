@@ -24,6 +24,13 @@ constexpr uint32_t kPollMs = 5UL * 60UL * 1000UL;
 // sleep, 2026-11-29; it was every 10 ms).
 constexpr uint32_t kOffPollMs = 30UL * 60UL * 1000UL;
 constexpr uint32_t kOffLoopMs = 50;
+// Link sleep (2026-12-01): with the screen off on battery, the phone link (Bluetooth)
+// keeps the chip from sleeping (measured: about 7 %/h with the link, 2.7 %/h without).
+// So the pod turns its Bluetooth off after the screen has been off this long, and
+// wakes it for the 30-minute refresh (waiting up to kCheckinMs for the phone) or on
+// any touch or button. On USB nothing rests.
+constexpr uint32_t kLinkRestAfterMs = 2UL * 60UL * 1000UL;
+constexpr uint32_t kCheckinMs = 45UL * 1000UL;
 // The battery log (typed "b" over USB prints it): one entry every 10 minutes.
 constexpr uint32_t kBatLogMs = 10UL * 60UL * 1000UL;
 // After a failed fetch, try again sooner.

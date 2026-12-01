@@ -220,8 +220,35 @@ function eventLine(e) {
   return `- ${localText(e.when)}: ${e.title}${e.where ? ` @ ${e.where}` : ""}${e.calendar ? ` [${e.calendar}]` : ""}`;
 }
 
+let tableReady = false;
 async function soonTable(env) {
+  if (tableReady) return;
   await env.MEM.prepare("CREATE TABLE IF NOT EXISTS kv_cache (k TEXT PRIMARY KEY, v TEXT NOT NULL, at INTEGER NOT NULL)").run();
+  tableReady = true;
+}
+
+// When the Google Tasks sync last ran (ms), for the "at most every 5 minutes"
+// throttle. It lives in D1, not KV: the phone checks in every 5 minutes and
+// each check wrote this stamp to KV, about 290 of the account's 1,000 free
+// daily KV writes (2026-12-01, the owner's Cloudflare alert at 50%).
+export async function lastTaskSync(env) {
+  if (!env.MEM) return Number(await env.POD_KV.get("google:tasksync") || 0);
+  try {
+    await soonTable(env);
+    const row = await env.MEM.prepare("SELECT at FROM kv_cache WHERE k = 'google:tasksync'").first();
+    return row?.at || 0;
+  } catch {
+    return 0;
+  }
+}
+export async function markTaskSync(env) {
+  if (!env.MEM) return env.POD_KV.put("google:tasksync", String(Date.now()), { expirationTtl: 3600 });
+  try {
+    await soonTable(env);
+    await env.MEM.prepare("INSERT OR REPLACE INTO kv_cache (k, v, at) VALUES ('google:tasksync', '1', ?)").bind(Date.now()).run();
+  } catch (e) {
+    console.log("task sync stamp failed:", e?.message || e);
+  }
 }
 
 // The cached two days, or null (none, too old, or no database).

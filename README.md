@@ -7,7 +7,7 @@ Hold the screen, ask a question, hear the answer. It remembers things, keeps
 to-dos and reminders, shows a clock, and can connect to Claude and to your
 Google calendar, tasks and mail.
 
-## Status today (2026-12-01): please read this first
+## Status today (2026-12-01, updated in the evening): please read this first
 
 MiniMux is a one-person project, shared early. This is exactly what you can and
 cannot do with it right now. The step-by-step guide is
@@ -24,30 +24,37 @@ with the personal values taken out):
 
 **Builds, but has not been run from this repo yet:**
 - The exact public set-up (no dashboard pages, no SAM voice): the firmware builds from a
-  clean copy of this repo, the Android app builds, and both Workers bundle. None of those
-  copies has been flashed, installed or deployed yet.
+  clean copy of this repo (rebuilt from scratch on 2026-12-01 evening, 2.4 MB, fits the
+  slot), the Android app builds, and both Workers bundle. None of those public copies has
+  been flashed, installed or deployed by anyone yet; the author runs the same code with his
+  own settings.
 - **The build guide.** Nobody but the author has followed it. Expect gaps, and please
   open an issue ("I got stuck following the build guide") for each one.
 
 **Not possible yet, or known problems:**
-1. **The first-time dual-boot install cannot be finished.** It needs the dual-boot
-   bootloader file, which is not in this repo yet (guide step 7c). You can do everything
-   else, but not that step.
-2. **Battery.** With the screen off the pod drains about **6 to 8% an hour**. The sleep
-   work is not finished. Plan to charge it every day.
+1. **The dual-boot bootloader is now in the repo** (`pod/bootloader/bootloader.bin`, SHA-256
+   in the guide). It is byte-for-byte the bootloader running on the author's pod, but nobody
+   else has flashed it yet, so the first-time dual-boot install (guide step 7c) is untested
+   by anyone but him. Back up your own pod's flash first, as the guide says.
+2. **Battery.** With the screen off and the phone connected the pod drains about **6 to 8%
+   an hour**; with the phone's Bluetooth off the author measured about **2.7% an hour**. So
+   this version has **link sleep**: on battery, two minutes after the screen goes off the pod
+   turns its Bluetooth off, and turns it back on when you touch it (and for a short check-in
+   every 30 minutes). It is brand new and **has not been through a full battery test yet**.
+   Reminders and risk alerts can arrive late while the pod rests. Plan to charge it every day.
 3. **No page for your own data.** The pod's Risk and Solar pages only understand the
    author's own feed format. A page for your own numbers is planned, not built. Without a
    feed the pod shows the robot face and a clock (no weather, which comes from that feed).
-4. **Phone app fixes not in this repo yet.** The app can keep saying "Connected" after
-   Bluetooth is switched off and does not reconnect when it is back; reminder alarms are
-   lost after a phone restart or an app update until the next sync (up to 5 minutes);
-   and the first-run setup guide is hard to read (dark text on gray). These are fixed
-   and will land in the next update.
+4. **Phone app fixes are in, but only partly re-tested.** Earlier the app could keep saying
+   "Connected" after Bluetooth was switched off, lost reminder alarms after a restart or an
+   update, and had a hard-to-read first-run guide. Those fixes are in this version and were
+   installed on the author's phone; not every case has been tried again. While the pod rests
+   (link sleep) the app says "Pod out of range, waiting for it": a clearer message is planned.
 5. **Limits.** Android only (no iPhone), the M5Stack TriviaPOD only, the app is in English,
    and the guide has been written and checked on Windows only.
 
-**Next:** add the bootloader file, merge the app fixes, fix the battery drain, build the
-page for your own data, and the first build by someone other than the author.
+**Next:** the battery test of link sleep, a page for your own data, a clearer "pod is
+resting" message in the app, and the first build by someone other than the author.
 
 ## What it looks like
 

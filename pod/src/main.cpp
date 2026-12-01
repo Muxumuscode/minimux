@@ -351,6 +351,34 @@ void onNewSnapshot(const Snapshot& next) {
   if (last != snap.bandIndex) saveLastBand(snap.bandIndex);
 }
 
+// ---------------------------------------------------------------- link sleep
+//
+// Screen off on battery: after kLinkRestAfterMs the Bluetooth link is turned off so the
+// chip can sleep (battery: 7 %/h with the link, 2.7 %/h without). It wakes on any touch or
+// button, and for the 30-minute refresh (a "check-in": the link comes back, the pod
+// waits up to kCheckinMs for the phone, refreshes, and rests again). On USB, nothing rests.
+uint32_t screenOffSince = 0;  // millis() when the screen went off (0 = on)
+uint32_t checkinUntil = 0;    // the link is awake for a check-in until then (0 = no check-in)
+
+void linkSleep() {
+  const uint32_t now = millis();
+  const bool off = board::light() == board::Light::Off;
+  if (!off || board::onUsb() || mode == Mode::Setup) {
+    screenOffSince = 0;
+    checkinUntil = 0;
+    phone::rest(false);
+    return;
+  }
+  if (!screenOffSince) screenOffSince = now;
+  if (checkinUntil) {
+    if (static_cast<int32_t>(checkinUntil - now) > 0) return;  // a check-in is on
+    checkinUntil = 0;
+  }
+  const bool busy = net::state() != net::State::Idle || recording || phone::pairingCode() != 0 ||
+                    phone::pairingLeftMs() > 0;
+  if (!busy && now - screenOffSince >= cfg::kLinkRestAfterMs) phone::rest(true);
+}
+
 // ---------------------------------------------------------------- network
 
 void updateNet() {
@@ -418,6 +446,21 @@ void updateNet() {
   // no dashboard feed (Settings.h): nothing to fetch
   if (!cfg::kHasFeed) nextFetchAt = millis() + 3600UL * 1000UL;
   if (cfg::kHasFeed && !robotBusy && !offHold && static_cast<int32_t>(millis() - nextFetchAt) >= 0) {
+    // link sleep: a refresh with the screen off on battery goes through the phone, so wake the
+    // link and wait for it (up to kCheckinMs); with no phone, skip this refresh (no Wi-Fi in a pocket)
+    if (board::light() == board::Light::Off && !board::onUsb() && phone::enabled() && phone::bonded() &&
+        net::route() != net::Route::WifiOnly && !phone::ready()) {
+      if (!checkinUntil) {
+        phone::rest(false);
+        checkinUntil = (millis() + cfg::kCheckinMs) | 1;
+        return;
+      }
+      if (static_cast<int32_t>(checkinUntil - millis()) > 0) return;  // waiting for the phone
+      checkinUntil = 0;
+      lastFetchStart = millis();
+      nextFetchAt = millis() + cfg::kOffPollMs;  // the phone is not here: skip this one
+      return;
+    }
     lastFetchStart = millis();
     if (networks::count() == 0) {
       status.noNetworks = true;
@@ -573,15 +616,17 @@ struct BatEntry {
   int8_t pct;
   uint8_t usb;
   uint32_t onMin;    // screen-on minutes since start-up
+  uint32_t restMin;  // minutes the phone link rested (link sleep) since start-up
 };
 constexpr int kBatLogN = 288;
 BatEntry batLog[kBatLogN];
 int batCount = 0, batHead = 0;
-uint32_t batNextMs = 0, screenOnMs = 0, screenTickMs = 0;
+uint32_t batNextMs = 0, screenOnMs = 0, screenTickMs = 0, restMs = 0;
 
 void batteryLog() {
   const uint32_t now = millis();
   if (screenTickMs && board::light() != board::Light::Off) screenOnMs += now - screenTickMs;
+  if (screenTickMs && phone::isResting()) restMs += now - screenTickMs;
   screenTickMs = now;
   if (static_cast<int32_t>(now - batNextMs) < 0) return;
   batNextMs = now + cfg::kBatLogMs;
@@ -591,16 +636,17 @@ void batteryLog() {
   e.pct = static_cast<int8_t>(board::batteryLevel());
   e.usb = board::onUsb() ? 1 : 0;
   e.onMin = screenOnMs / 60000;
+  e.restMin = restMs / 60000;
   batHead = (batHead + 1) % kBatLogN;
   batCount = std::min(batCount + 1, kBatLogN);
 }
 
 void printBatteryLog() {
-  Serial.printf("battery log (%d entries, every 10 min): minute, %%, mV, usb, screen-on minutes\n", batCount);
+  Serial.printf("battery log (%d entries, every 10 min): minute, %%, mV, usb, screen-on minutes, link-rest minutes\n", batCount);
   for (int i = 0; i < batCount; i++) {
     const BatEntry& e = batLog[(batHead - batCount + i + kBatLogN) % kBatLogN];
-    Serial.printf("%lu, %d, %u, %u, %lu\n", static_cast<unsigned long>(e.minute), e.pct, e.mv, e.usb,
-                  static_cast<unsigned long>(e.onMin));
+    Serial.printf("%lu, %d, %u, %u, %lu, %lu\n", static_cast<unsigned long>(e.minute), e.pct, e.mv, e.usb,
+                  static_cast<unsigned long>(e.onMin), static_cast<unsigned long>(e.restMin));
   }
 }
 
@@ -1146,6 +1192,7 @@ void loop() {
     phone::lowPower(board::light() == board::Light::Off);
   }
   lastLight = board::light();
+  linkSleep();
   batteryLog();
   if (in.any() || in.pressed) robot::poke();  // wakes it from sleepy
   // the pairing code must stay readable while the phone asks for it

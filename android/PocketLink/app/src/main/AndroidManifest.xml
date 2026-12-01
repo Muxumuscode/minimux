@@ -22,7 +22,7 @@
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="MiniMux Link"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@style/Theme.MiniMux">
 
         <activity
             android:name=".MainActivity"
@@ -49,6 +49,7 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
     </application>

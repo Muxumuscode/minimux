@@ -90,6 +90,15 @@ object Reminders {
         return keep.size
     }
 
+    /**
+     * Android drops every alarm when the phone restarts or the app is updated, but our own
+     * list still says they are set, so sync() would skip them and no reminder would ring on
+     * time. Forget the list: the next sync() sets every alarm again.
+     */
+    fun forgetArmed(ctx: Context) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_SET).apply()
+    }
+
     fun clear(ctx: Context) {
         val am = ctx.getSystemService(AlarmManager::class.java)
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

@@ -48,7 +48,7 @@ import {
 } from "./memory.js";
 import {
   googleReady, linkUrl, connectRedirect, finishCallback, status as googleStatus, disconnect as googleDisconnect,
-  googlePrompt, pendingAction, runOp, syncTasks, soonEvents, refreshSoonEvents,
+  googlePrompt, pendingAction, runOp, syncTasks, soonEvents, refreshSoonEvents, lastTaskSync, markTaskSync,
 } from "./google.js";
 
 // (the live-data feed's address is the FEED_URL setting, see config.js)
@@ -1075,9 +1075,9 @@ async function kokoroSpeech(env, text, es) {
 
 // Phase 4a: Google Tasks in step with the to-dos, at most every 5 minutes
 async function maybeSyncTasks(env, force = false) {
-  const last = Number(await env.POD_KV.get("google:tasksync") || 0);
+  const last = await lastTaskSync(env);
   if (!force && Date.now() - last < 5 * 60e3) return null;
-  await env.POD_KV.put("google:tasksync", String(Date.now()), { expirationTtl: 3600 });
+  await markTaskSync(env);
   return syncTasks(env).catch(e => (console.log("tasks sync failed:", e?.message || e), null));
 }
 

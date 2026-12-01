@@ -23,3 +23,6 @@ Thumbs.db
 # Backups of a device's own firmware (belongs to its maker, never publish)
 *.bin.bak
 TriviaPOD-backup/
+
+# marker the export script leaves in its output folder
+.minimux-export

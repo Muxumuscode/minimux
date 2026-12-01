@@ -19,6 +19,11 @@ bool connected();  // a phone is connected (maybe not paired yet)
 // Battery sleep (2026-11-29): with the screen off the pod asks the phone for
 // a slow link (100-200 ms between radio check-ins), back to quick on waking.
 void lowPower(bool on);
+// Link sleep (2026-12-01): on = the radio is off (no advertising, the phone is
+// dropped, the bond is kept); off = back on, and the phone reconnects by itself
+// within a few seconds. Used with the screen off on battery.
+void rest(bool on);
+bool isResting();
 // Paired, encrypted, and the phone says it has internet: requests can go.
 bool ready();
 bool secure();       // paired and encrypted (the phone may still be offline)

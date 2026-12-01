@@ -244,13 +244,16 @@ Replace `COM5` with your port.
    python -m esptool --chip esp32s3 -p COM5 verify-flash 0x10000 .pio\build\pod\firmware.bin
    ```
    The stock bootloader ignores this slot, so the game still starts.
-3. **The dual-boot bootloader** at address 0. It is built from `pod\bootloader`
-   with **ESP-IDF v4.4.7** (the same version as the stock game; see the README
-   there). A ready-built `bootloader.bin` is **not in this repo yet** (to be
-   added). Until then, build it as `pod\README.md` describes, then:
+3. **The dual-boot bootloader** at address 0. A ready-built copy is in the repo:
+   `pod\bootloader\bootloader.bin` (22,048 bytes). It was built from `pod\bootloader`
+   with **ESP-IDF v4.4.7** (the same version as the stock game) and is the one that runs on
+   the author's pod. Check that your copy is intact first; the SHA-256 must be
+   `4ebc1b7ea6a6fa78796edf42b6dac44cbfc1619b727ca46abdd00d76bad1face`:
    ```powershell
-   python -m esptool --chip esp32s3 -p COM5 write-flash 0x0 bootloader.bin
+   Get-FileHash pod\bootloader\bootloader.bin -Algorithm SHA256
+   python -m esptool --chip esp32s3 -p COM5 write-flash 0x0 pod\bootloader\bootloader.bin
    ```
+   (If you would rather build it yourself, `pod\README.md` shows how.)
    Turn the pod off and on: you should see MiniMux. Hold green while turning it
    on: you should get the trivia game.
 

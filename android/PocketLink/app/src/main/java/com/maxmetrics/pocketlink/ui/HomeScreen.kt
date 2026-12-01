@@ -17,6 +17,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -41,7 +43,13 @@ fun HomeScreen(act: MainActivity, s: Snap, openMemory: () -> Unit) {
             s.busy -> FaceMood.Busy
             else -> FaceMood.Awake
         }
-        RobotFace(mood, Modifier.size(230.dp))
+        // a screen reader says what the face shows (it is only a drawing)
+        val faceText = when (mood) {
+            FaceMood.Sleeping -> "MiniMux robot, asleep: not connected to the pod"
+            FaceMood.Busy -> "MiniMux robot, busy carrying a question"
+            else -> "MiniMux robot, awake and connected"
+        }
+        RobotFace(mood, Modifier.size(230.dp).semantics { contentDescription = faceText })
         Text(
             when {
                 s.busy -> "Carrying a question…"

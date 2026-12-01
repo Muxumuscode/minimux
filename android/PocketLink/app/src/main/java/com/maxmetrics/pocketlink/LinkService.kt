@@ -7,6 +7,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCallback
@@ -154,6 +155,7 @@ class LinkService : Service() {
         )
         startForeground(NOTE_ID, note("Starting"), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         registerReceiver(bondReceiver, IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED))
+        registerReceiver(btStateReceiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
         main.postDelayed(infoTick, INFO_EVERY_MS)
         main.postDelayed(memoryTick, 5_000)
     }
@@ -178,6 +180,7 @@ class LinkService : Service() {
     override fun onDestroy() {
         main.removeCallbacksAndMessages(null)
         runCatching { unregisterReceiver(bondReceiver) }
+        runCatching { unregisterReceiver(btStateReceiver) }
         gatt?.close()
         gatt = null
         net.shutdownNow()
@@ -213,8 +216,14 @@ class LinkService : Service() {
         val text = if (LinkState.ready && b >= 0)
             "Pod connected · $b%" + if (LinkState.podUsb) " charging" else ""
         else LinkState.status
+        // Same text, same notification: posting it again only wakes the phone (a wake lock and a
+        // SystemUI redraw per post; 124 posts in 50 minutes were measured with batterystats).
+        if (text == lastNoteText) return
+        lastNoteText = text
         getSystemService(NotificationManager::class.java).notify(NOTE_ID, note(text))
     }
+
+    private var lastNoteText: String? = null
 
     /** The pod's status (battery, USB, mode), sent on connect and on a change. */
     private fun onPodStatus(v: ByteArray) {
@@ -361,7 +370,7 @@ class LinkService : Service() {
         }
         val adapter = bt.adapter
         if (adapter == null || !adapter.isEnabled) {
-            setStatus("Bluetooth is off")
+            setStatus("Bluetooth is off", detail = "Turn Bluetooth on and the app reconnects to your pod by itself.")
             main.postDelayed({ connectOrScan() }, 15_000)
             return
         }
@@ -377,7 +386,13 @@ class LinkService : Service() {
     }
 
     private fun scan() {
-        val scanner = bt.adapter?.bluetoothLeScanner ?: return
+        val scanner = bt.adapter?.bluetoothLeScanner
+        if (scanner == null) {
+            // Bluetooth is still starting up: try again in a moment instead of staying silent
+            setStatus("Getting Bluetooth ready")
+            main.postDelayed({ connectOrScan() }, 2_000)
+            return
+        }
         scanning = true
         setStatus("Looking for a pod nearby")
         val filter = ScanFilter.Builder().setServiceUuid(ParcelUuid(SERVICE)).build()
@@ -385,7 +400,7 @@ class LinkService : Service() {
         scanner.startScan(listOf(filter), settings, scanCb)
         main.postDelayed({
             if (scanning) {
-                scanner.stopScan(scanCb)
+                runCatching { scanner.stopScan(scanCb) }  // throws if Bluetooth was switched off meanwhile
                 scanning = false
                 setStatus("No pod found. Is it on and nearby?")
             }
@@ -396,7 +411,7 @@ class LinkService : Service() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             if (!scanning) return
             scanning = false
-            bt.adapter?.bluetoothLeScanner?.stopScan(this)
+            runCatching { bt.adapter?.bluetoothLeScanner?.stopScan(this) }
             prefs().edit().putString(KEY_POD, result.device.address).apply()
             setStatus("Found your pod, connecting")
             autoGatt = false
@@ -450,6 +465,37 @@ class LinkService : Service() {
         }
     }
 
+    // ------------------------------------------------------------ Bluetooth switched off or on
+
+    // Android does not reliably tell the GATT callback when the phone's Bluetooth is turned
+    // off, so the screen kept saying "Connected" (2026-12-01), and after Bluetooth came back
+    // the old connection object never reconnected. Watch the adapter itself.
+    private val btStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            when (i.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1)) {
+                BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> main.post { bluetoothWentOff() }
+                BluetoothAdapter.STATE_ON -> main.postDelayed({ connectOrScan() }, 1_000)
+            }
+        }
+    }
+
+    private fun bluetoothWentOff() {
+        if (scanning) {
+            runCatching { bt.adapter?.bluetoothLeScanner?.stopScan(scanCb) }
+            scanning = false
+        }
+        runCatching { gatt?.close() }
+        gatt = null
+        autoGatt = false
+        ops.clear()
+        busy = false
+        waiting = false
+        writeDone?.invoke(false)
+        writeDone = null
+        rxId = -1
+        setStatus("Bluetooth is off", detail = "Turn Bluetooth on and the app reconnects to your pod by itself.")
+    }
+
     // ------------------------------------------------------------ GATT
 
     private val gattCb = object : BluetoothGattCallback() {
@@ -459,6 +505,12 @@ class LinkService : Service() {
                     setStatus("Connected, setting up")
                     g.requestMtu(517)
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                    // A late callback from a link we already dropped (Bluetooth switched off,
+                    // Forget): close it and leave the current state and status alone.
+                    if (g != gatt) {
+                        runCatching { g.close() }
+                        return@post
+                    }
                     ops.clear()
                     busy = false
                     waiting = false
@@ -468,7 +520,6 @@ class LinkService : Service() {
                         if (LinkState.podMode == "wifi") "The pod is on Wi-Fi only. Switch it on the pod to use the phone."
                         else "Pod out of range, waiting for it"
                     )
-                    if (g != gatt) return@post
                     // An auto-connect link reconnects by itself. The first one
                     // (made right after the scan) does not: replace it.
                     if (!autoGatt) {
