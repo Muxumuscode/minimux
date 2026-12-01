@@ -4,8 +4,8 @@ Turns the M5Stack TriviaPOD (TP-01-A) into a pocket assistant:
 
 - **MiniMux, a little robot assistant**: hold the screen, ask a question in
   English or Spanish, let go. It answers on screen and out loud;
-- optional data pages (a risk gauge, solar, or your own numbers) once you set a
-  feed in `src/Settings.h`.
+- optional Risk and Solar pages, which only understand the author's own feed format
+  (set in `src/Settings.h`); a page for your own numbers is planned, not built yet.
 
 Everything is drawn with smooth (anti-aliased) Inter fonts and soft glows on
 true black, so the AMOLED shows deep blacks and the pixels that show nothing

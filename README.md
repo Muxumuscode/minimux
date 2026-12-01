@@ -4,13 +4,50 @@ A pocket voice assistant you build yourself: a small round gadget with a
 screen, microphone and speaker (an M5Stack TriviaPOD) that talks to an AI
 "brain" you run on your own Cloudflare account, and to your Android phone.
 Hold the screen, ask a question, hear the answer. It remembers things, keeps
-to-dos and reminders, shows a clock and weather, and can connect to Claude and
-to your Google calendar, tasks and mail.
+to-dos and reminders, shows a clock, and can connect to Claude and to your
+Google calendar, tasks and mail.
 
-> **Status: early.** The code is the working code of one real device. The
-> step-by-step build guide is in [`docs/BUILD_GUIDE.md`](docs/BUILD_GUIDE.md),
-> but nobody but the author has followed it yet. Expect rough edges, and
-> please say what broke.
+## Status today (2026-12-01): please read this first
+
+MiniMux is a one-person project, shared early. This is exactly what you can and
+cannot do with it right now. The step-by-step guide is
+[`docs/BUILD_GUIDE.md`](docs/BUILD_GUIDE.md).
+
+**Works** (on the author's own pod and Android phone; this repo is that same code
+with the personal values taken out):
+- Hold the screen, ask a question, get the answer on screen and out loud, in
+  English or Spanish.
+- Memory, to-dos and reminders; the Bluetooth link to the phone, with Wi-Fi as a backup.
+- Optional: your Google calendar, tasks and mail (it saves drafts, never sends), and
+  a connector so Claude can read and write the same memory.
+- Dual boot: MiniMux next to the pod's trivia game.
+
+**Builds, but has not been run from this repo yet:**
+- The exact public set-up (no dashboard pages, no SAM voice): the firmware builds from a
+  clean copy of this repo, the Android app builds, and both Workers bundle. None of those
+  copies has been flashed, installed or deployed yet.
+- **The build guide.** Nobody but the author has followed it. Expect gaps, and please
+  open an issue ("I got stuck following the build guide") for each one.
+
+**Not possible yet, or known problems:**
+1. **The first-time dual-boot install cannot be finished.** It needs the dual-boot
+   bootloader file, which is not in this repo yet (guide step 7c). You can do everything
+   else, but not that step.
+2. **Battery.** With the screen off the pod drains about **6 to 8% an hour**. The sleep
+   work is not finished. Plan to charge it every day.
+3. **No page for your own data.** The pod's Risk and Solar pages only understand the
+   author's own feed format. A page for your own numbers is planned, not built. Without a
+   feed the pod shows the robot face and a clock (no weather, which comes from that feed).
+4. **Phone app fixes not in this repo yet.** The app can keep saying "Connected" after
+   Bluetooth is switched off and does not reconnect when it is back; reminder alarms are
+   lost after a phone restart or an app update until the next sync (up to 5 minutes);
+   and the first-run setup guide is hard to read (dark text on gray). These are fixed
+   and will land in the next update.
+5. **Limits.** Android only (no iPhone), the M5Stack TriviaPOD only, the app is in English,
+   and the guide has been written and checked on Windows only.
+
+**Next:** add the bootloader file, merge the app fixes, fix the battery drain, build the
+page for your own data, and the first build by someone other than the author.
 
 ## What it looks like
 

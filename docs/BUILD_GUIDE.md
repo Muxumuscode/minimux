@@ -300,6 +300,14 @@ python -m esptool --chip esp32s3 -p COM5 --after hard-reset write-flash 0x10000 
    &nbsp;
    <img src="images/app-settings.png" alt="The app's Settings screen" width="260">
 
+**Known problems in this version of the app** (fixed by the author, not in this repo yet):
+- If you switch the phone's Bluetooth off, the app can keep saying "Connected to your pod",
+  and it does not reconnect when Bluetooth comes back. Fix: force-stop and reopen the app.
+- Reminder alarms are lost when the phone restarts or the app is updated. They come back
+  at the next sync (within about 5 minutes), but they may ring late until then.
+- On the first run, the setup guide's headings are dark gray text on a dark background.
+  The words are the same as in the screenshot above, just hard to read.
+
 ## 9. Your first question
 
 Go to the robot face, **hold the screen**, say "what time is it?", let go. It
