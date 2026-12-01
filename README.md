@@ -12,6 +12,18 @@ to your Google calendar, tasks and mail.
 > but nobody but the author has followed it yet. Expect rough edges, and
 > please say what broke.
 
+## What it looks like
+
+The pod's face has moods: ready, thinking, thinking hard, a problem, surprised and
+sleepy.
+
+![The robot face in six moods](pod/docs/screens/robot-moods.png)
+
+The quick settings (swipe down from the top): connection, volume, brightness,
+vibration and voice.
+
+<img src="pod/docs/screens/phase7b-quick.png" alt="The quick settings screen" width="260">
+
 ## What is here
 
 | Folder | What it is |
