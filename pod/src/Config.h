@@ -1,0 +1,47 @@
+#pragma once
+
+#include <cstdint>
+
+#include "Settings.h"  // addresses, time zone and pages: the part that is yours
+
+// MiniMux settings. Nothing secret lives here (or anywhere on the
+// pod): the flash of this device can be read back over USB.
+namespace cfg {
+
+// Longest question the robot records (16 kHz mono in PSRAM, 32 KB per second).
+constexpr uint32_t kMaxRecordMs = 15000;
+// A press shorter than this is a tap or a swipe, not "hold to talk".
+constexpr uint32_t kTalkHoldMs = 280;
+// The robot screen keeps the radio up this long so questions go out at once.
+constexpr uint32_t kRobotWifiMs = 3UL * 60UL * 1000UL;
+// After an answer, the robot shows it this long, then goes back to idle.
+constexpr uint32_t kAnswerShowMs = 45000;
+
+// Poll every 5 minutes. The radio is on only while a fetch runs.
+constexpr uint32_t kPollMs = 5UL * 60UL * 1000UL;
+// With the screen off: refresh every 30 minutes instead (still catches a new
+// risk band and buzzes), and the main loop checks input every 50 ms (battery
+// sleep, 2026-11-29; it was every 10 ms).
+constexpr uint32_t kOffPollMs = 30UL * 60UL * 1000UL;
+constexpr uint32_t kOffLoopMs = 50;
+// The battery log (typed "b" over USB prints it): one entry every 10 minutes.
+constexpr uint32_t kBatLogMs = 10UL * 60UL * 1000UL;
+// After a failed fetch, try again sooner.
+constexpr uint32_t kRetryMs = 60UL * 1000UL;
+// Each saved network gets this long to connect.
+constexpr uint32_t kConnectMs = 12000;
+
+// Staleness rules, the same as the desk display (the design notes):
+// risk data is stale when now - chk > 6.5 h; solar is stale when it is on and
+// now - t > 30 min.
+constexpr int64_t kRiskStaleS = 6L * 3600L + 30L * 60L;
+constexpr int64_t kSolarStaleS = 30L * 60L;
+
+// Screen light: dims at half of this, turns off at this (AMOLED burn-in and
+// battery). Any touch or button turns it back on.
+constexpr uint32_t kLightUsbMs = 10UL * 60UL * 1000UL;
+constexpr uint32_t kLightBatteryMs = 60UL * 1000UL;
+
+constexpr int kMaxNetworks = 3;
+
+}  // namespace cfg

@@ -1,0 +1,88 @@
+name = "pod-assistant"
+main = "index.js"
+account_id = "YOUR_CLOUDFLARE_ACCOUNT_ID"
+compatibility_date = "2025-09-23"
+
+# The brain of the MiniMux robot (pod/). See index.js for the API
+# and the design notes for the decisions.
+#
+# Secrets (set from this folder, never in this file):
+#   wrangler secret put POD_TOKEN           # also in pod/src/Secrets.h (gitignored)
+#   wrangler secret put OPENROUTER_API_KEY  # the owner's OpenRouter key
+
+[vars]
+# Who MiniMux belongs to and where (config.js). Everything personal is here,
+# not in the code. A friend's copy changes these lines.
+OWNER_NAME = "Your name"
+OWNER_ABOUT = "a MiniMux owner"
+OWNER_PLACE = "Your city, your country"
+OWNER_LANGUAGES = "English"
+TIMEZONE = "UTC"
+# The dashboard feed the brain reads as "live data" (empty = none). the owner's is
+# his the dashboard feed risk endpoint, called through the RISK service binding below.
+FEED_URL = ""
+FEED_LABEL = ""
+# This Worker's own address (the Google sign-in comes back here)
+PUBLIC_BASE = "https://pod-assistant.YOUR-ACCOUNT.workers.dev"
+# Phase 4: models are picked from OpenRouter's live list (free first, then the
+# cheapest whose estimated cost per question is under PRICE_CAP_USD).
+# FREE_MODEL / PAID_MODEL are only the fallback when no list was ever fetched.
+PRICE_CAP_USD = "0.002"
+# Pocket Assistant Phase 1 (2026-11-25): fast non-thinking models tried first,
+# measured through the Worker: mimo-v2.6-flash ~1-1.6 s for a spoken question
+# (~$0.0001), gemini-3.1-flash-lite ~1.6-2.2 s (~$0.0003); the free models took
+# 5-14 s. The free list stays as the fallback.
+FAST_MODELS = "xiaomi/mimo-v2.6-flash,google/gemini-3.1-flash-lite"
+FAST_TIMEOUT_MS = "4000"
+# Web search step (OpenRouter web plugin): these models in order, each up to
+# SEARCH_TIMEOUT_MS. gemini-2.5-flash-lite is deprecated and failed now and
+# then (2026-11-25), so it is only the last resort.
+SEARCH_MODELS = "google/gemini-3.1-flash-lite,google/gemini-2.5-flash-lite"
+SEARCH_TIMEOUT_MS = "15000"
+FREE_MODEL = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
+FREE_TIMEOUT_MS = "14000"
+PAID_MODEL = "google/gemini-2.5-flash-lite"
+PAID_TIMEOUT_MS = "20000"
+# daily limits (local day): questions, and US dollars of OpenRouter spend
+DAILY_ASKS = "150"
+DAILY_USD = "0.50"
+# MiniMux voice: Kokoro (OpenRouter, Together first) since 2026-11-27, with
+# Workers AI Deepgram Aura-2 as the backup. VOICE_ENGINE = "aura" puts Aura
+# first again. VOICE_FX = ring | dalek | metal | crush makes it a robot.
+VOICE_ENGINE = "kokoro"
+VOICE_FX = ""
+AURA_EN = "luna"
+AURA_ES = "aquila"
+# Aura is louder than Kokoro: these scale it down (it crackled at full volume)
+AURA_GAIN_EN = "0.7"
+AURA_GAIN_ES = "0.45"
+# Phase 2b: a to-do with a day but no time reminds at this local hour
+REMIND_HOUR = "9"
+# Phase 4a: Google (Personal mode OAuth client, the owner's main Gmail). Public id;
+# the secret (GOOGLE_CLIENT_SECRET) and the token lock key (GOOGLE_TOKEN_KEY)
+# are Worker secrets the owner set himself.
+GOOGLE_CLIENT_ID = ""
+
+# Workers AI: Whisper speech-to-text, the safety net when no free audio model
+# answers (free daily allowance, then billed to the Cloudflare account)
+[ai]
+binding = "AI"
+
+[[kv_namespaces]]
+binding = "POD_KV"
+id = "YOUR_KV_ID"
+
+
+
+# Phase 2a: long-term memory and to-dos (the design notes)
+[[d1_databases]]
+binding = "MEM"
+database_name = "pod-memory"
+database_id = "YOUR_D1_ID"
+
+# Phase 2b: search facts by meaning (Workers AI bge-m3 embeddings, 1024
+# numbers each, cosine). Created with:
+#   wrangler vectorize create pod-facts --dimensions=1024 --metric=cosine
+[[vectorize]]
+binding = "VEC"
+index_name = "pod-facts"

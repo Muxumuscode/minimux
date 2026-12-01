@@ -1,0 +1,16 @@
+{
+  "name": "espeak-ng",
+  "version": "1.52.0",
+  "description": "eSpeak NG text-to-speech (GPL-3). Engine only, no data and no audio output: Pocket's Voice.cpp gives it the data from flash and takes the samples. Copied from pschatzmann/arduino-espeak-ng commit 3b016224076ed73cbfb62a5b46cd76abca44e37f (2026-10-13): src/libespeak-ng, src/ucd, src/espeak-ng and the Arduino config headers. The data files and the AudioTools/posix-fs glue were left out.",
+  "license": "GPL-3.0-or-later",
+  "build": {
+    "flags": [
+      "-DESPEAK_ARDUINO_POSIX_FS=0",
+      "-DUSE_LIBPCAUDIO=0",
+      "-DUSE_CPP_API=0",
+      "-DESPEAK_LOGGING=0",
+      "-w"
+    ],
+    "srcFilter": ["+<*>"]
+  }
+}

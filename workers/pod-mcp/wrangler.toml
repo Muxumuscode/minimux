@@ -1,0 +1,50 @@
+name = "pod-mcp"
+main = "index.js"
+account_id = "YOUR_CLOUDFLARE_ACCOUNT_ID"
+compatibility_date = "2026-11-01"
+# nodejs_compat: the MCP SDK; global_fetch_strictly_public: required by the
+# OAuth provider for Client ID Metadata Documents (claude.ai's own identity)
+compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
+
+# The Claude bridge (Pocket Assistant Phase 3): Claude reads and writes
+# Pocket's memory. See index.js and the design notes, Phase 3.
+#
+# Secret (the owner sets it from this folder, never in this file):
+#   wrangler secret put GITHUB_CLIENT_SECRET
+# The GitHub OAuth App is "Pocket memory" (github.com/settings/applications/4057407,
+# callback https://pod-mcp.YOUR-ACCOUNT.workers.dev/callback).
+
+[vars]
+# Who MiniMux belongs to and where (the same settings as pod-assistant, read by
+# ../pod-assistant/config.js)
+OWNER_NAME = "Your name"
+OWNER_ABOUT = "a MiniMux owner"
+OWNER_PLACE = "Your city, your country"
+OWNER_LANGUAGES = "English"
+TIMEZONE = "UTC"
+# This Worker's own address (the GitHub sign-in and Claude come back here)
+PUBLIC_BASE = "https://pod-mcp.YOUR-ACCOUNT.workers.dev"
+# public: it appears in every GitHub sign-in link
+GITHUB_CLIENT_ID = "YOUR_GITHUB_OAUTH_APP_ID"
+# the owner's GitHub account ("your-github-name"): the only one allowed in. The numeric
+# id never changes hands, unlike a name.
+ALLOWED_GITHUB_ID = "YOUR_NUMERIC_GITHUB_ID"
+REMIND_HOUR = "9"
+
+# OAuth grants and tokens (stored only as hashes; props encrypted)
+[[kv_namespaces]]
+binding = "OAUTH_KV"
+id = "YOUR_KV_ID"
+
+# Pocket's memory, shared with workers/pod-assistant
+[[d1_databases]]
+binding = "MEM"
+database_name = "pod-memory"
+database_id = "YOUR_D1_ID"
+
+[[vectorize]]
+binding = "VEC"
+index_name = "pod-facts"
+
+[ai]
+binding = "AI"

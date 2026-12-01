@@ -1,0 +1,25 @@
+# Your own values and secrets: never commit these
+pod/src/Secrets.h
+pod/secrets/
+android/PocketLink/minimux.properties
+android/PocketLink/local.properties
+android/PocketLink/signing/
+*.jks
+*.keystore
+.dev.vars
+.env
+
+# Build output and tool caches
+.pio/
+.wrangler/
+node_modules/
+build/
+.gradle/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Backups of a device's own firmware (belongs to its maker, never publish)
+*.bin.bak
+TriviaPOD-backup/
