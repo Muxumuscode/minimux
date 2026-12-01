@@ -71,7 +71,16 @@ PlatformIO's tool installer only works from PowerShell.
    ```
 3. **Wrangler** (Cloudflare's tool): `npm install -g wrangler`, then `wrangler login`.
 4. **For the phone app:** JDK 17 and either Android Studio (easiest) or the
-   Android command-line tools with SDK platform 35.
+   Android command-line tools. Either way you need **Android SDK Platform 35**
+   and **Build-Tools 34**, and you must accept Google's SDK licence once. Android
+   Studio offers both. With the command-line tools:
+   ```powershell
+   sdkmanager --licenses
+   sdkmanager "platforms;android-35" "build-tools;34.0.0"
+   ```
+   Also check `JAVA_HOME` points to a Java folder that exists (`echo $env:JAVA_HOME`);
+   if a Java update moved it, Gradle stops with "JAVA_HOME is set to an invalid
+   directory".
 5. **Use folders without spaces.** The first build refuses paths with spaces.
    Put the repo in something like `C:\dev\minimux`, not under a user folder
    with a space in its name.
