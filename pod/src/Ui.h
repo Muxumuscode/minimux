@@ -13,8 +13,11 @@
 // screen shows nothing, so the AMOLED pixels there stay off.
 namespace ui {
 
+void setNotificationCount(int count);
+
 // Home (Phase 8) is the three-slice dashboard; swiping goes round all four.
 enum class Screen : uint8_t { Home, Risk, Solar, Robot, Count };
+bool notificationBadgeHit(Screen screen, int x, int y);
 
 struct Status {
   bool fetching = false;       // a fetch is running now
@@ -68,9 +71,18 @@ void frame(Screen s, const Snapshot& snap, const Status& st, const RobotView& rv
 void drawSetup(const char* hotspotName, const char* password, int stations, uint32_t hits);
 // Menu (swipe up): "Play Trivia" and "Wi-Fi setup". `pressed` lights up the
 // item under the finger.
-enum class MenuItem : uint8_t { None, PlayTrivia, WifiSetup, Spending, Connections };
-void drawMenu(bool dualBoot, MenuItem pressed);
+enum class MenuItem : uint8_t { None, PlayTrivia, Spending, Settings, Notifications };
+void drawMenu(bool dualBoot, MenuItem pressed, int notificationCount);
 MenuItem menuHit(int x, int y);
+void drawSettings(const char* heading, const char* const* labels, const char* const* values, int count, int pressed);
+int settingsHit(int x, int y, int count);
+enum class InboxItem : uint8_t { None, Previous, Next, Clear };
+void drawNotifications(const DashboardAlert* alert, int index, int count, InboxItem pressed);
+InboxItem inboxHit(int x, int y, int index, int count);
+void drawInboxList(const DashboardAlert* const* alerts, int first, int total, int pressed);
+int inboxListHit(int x, int y, int first, int total);
+void drawIncomingAlert(const DashboardAlert& alert, int additional, uint32_t elapsedMs);
+const char* alertType(const DashboardAlert& alert);
 
 // Quick menu (swipe down from the top edge): settings and a status row.
 constexpr int kVolumeSteps = 5;

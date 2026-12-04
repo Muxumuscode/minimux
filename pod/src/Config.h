@@ -31,6 +31,14 @@ constexpr uint32_t kOffLoopMs = 50;
 // any touch or button. On USB nothing rests.
 constexpr uint32_t kLinkRestAfterMs = 2UL * 60UL * 1000UL;
 constexpr uint32_t kCheckinMs = 45UL * 1000UL;
+// Deep sleep (2026-12-02): after the screen has been off this long on battery (and the pod is
+// idle: no question, no pairing, no setup, no reminder, no check-in), the chip goes into deep
+// sleep: nothing runs, the phone link and Wi-Fi are off. The blue or green button wakes it with a
+// restart of 2-3 s (the red button and the touch screen cannot wake a sleeping chip on this board).
+// Reminders only reach the phone's own notification while it sleeps; the next wake refreshes the
+// dashboard at once. This is the default: Menu > Deep sleep changes it (10 min, 30 min, 1 h, 2 h, never)
+// and the choice is saved on the pod. Measured before: link sleep alone 4.6 %/h (12.3 h).
+constexpr uint32_t kDeepSleepAfterMs = 30UL * 60UL * 1000UL;
 // The battery log (typed "b" over USB prints it): one entry every 10 minutes.
 constexpr uint32_t kBatLogMs = 10UL * 60UL * 1000UL;
 // After a failed fetch, try again sooner.

@@ -38,6 +38,15 @@ struct Weather {
   int temp = -99;  // C
 };
 
+struct DashboardAlert {
+  char id[65] = "";
+  char text[97] = "";
+  int64_t expiresAt = 0;
+  bool urgent = false;
+  char title[33] = "";
+  char category[25] = "";
+};
+
 struct Snapshot {
   bool valid = false;
   int64_t chk = 0;
@@ -54,6 +63,11 @@ struct Snapshot {
   int histLen = 0;
   Solar solar;
   Weather wx;
+  static constexpr int kAlertCapacity = 25;
+  DashboardAlert alerts[kAlertCapacity];
+  int alertCount = 0;
+  bool sharedAlerts = false;
+  int64_t alertServerTime = 0;
 };
 
 namespace data {
@@ -64,5 +78,6 @@ namespace data {
 bool fetch(Snapshot& out, char* why, size_t whyLen);
 // Parses a /risk/device body (fetched over Wi-Fi, or relayed by the phone).
 bool parse(const char* body, Snapshot& out, char* why, size_t whyLen);
+bool appendAlerts(const char* body, Snapshot& out);
 
 }  // namespace data

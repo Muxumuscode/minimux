@@ -225,7 +225,35 @@ void background(uint32_t key, F draw) {
 uint32_t hashMix(uint32_t h, uint32_t v) { return (h ^ v) * 16777619u; }
 
 int pushOffsetX = 0, pushOffsetY = 0;
-void push() {
+int notificationCount = 0;
+
+struct BadgePoint { int x, y; };
+
+BadgePoint badgePoint(Screen screen) {
+  switch (screen) {
+    case Screen::Solar: return {340, 119};
+    case Screen::Risk: return {342, 302};
+    case Screen::Home: return {340, 103};
+    default: return {345, 65};
+  }
+}
+
+void notificationBadge(Screen screen = Screen::Count, Rgb accent = kCyan) {
+  const auto [x, y] = badgePoint(screen);
+  const Rgb ink = notificationCount ? accent : kGray;
+  fx::roundRect(x, y, 52, 26, 13, fx::scale(ink, 0.33f));
+  fx::roundRect(x, y, 50, 24, 12, Rgb{11, 18, 24});
+  fx::disc(x - 13, y - 1, 5, ink);
+  fx::roundRect(x - 13, y + 1, 10, 7, 2, ink);
+  fx::line(x - 19, y + 4, x - 7, y + 4, 0.8f, ink);
+  fx::disc(x - 13, y + 6, 1.2f, ink);
+  char count[8];
+  snprintf(count, sizeof(count), "%d", notificationCount);
+  fx::text(count, x + 8, y, &pmmfont::small, notificationCount ? kText : kGray);
+}
+
+void push(bool badge = true) {
+  if (badge) notificationBadge();
   const uint32_t t0 = micros();
   // AMOLED burn-in care: the whole picture drifts by up to 3 px, one step
   // every 2 minutes, so the static text does not sit on the same pixels.
@@ -993,6 +1021,13 @@ int homeHitSlice(int x, int y) {
 
 // ---------------------------------------------------------------- public
 
+void setNotificationCount(int count) { notificationCount = count; }
+
+bool notificationBadgeHit(Screen screen, int x, int y) {
+  const auto center = badgePoint(screen);
+  return abs(x - center.x - pushOffsetX) <= 31 && abs(y - center.y - pushOffsetY) <= 19;
+}
+
 void begin() {
   M5.Display.setRotation(0);
   canvasMain.setColorDepth(16);
@@ -1090,7 +1125,11 @@ void frame(Screen s, const Snapshot& snap, const Status& st, const RobotView& rv
         pageDots(Screen::Robot, rv.mode == RobotMode::Idle ? 1.0f : 0.35f);
       }
     }
-    if (still()) toastPill(st.toast);
+    if (still()) {
+      toastPill(st.toast);
+      // Keep the full badge inside each gauge and out of the graph and readouts.
+      notificationBadge(s, s == Screen::Solar && !solarNight(snap.solar) ? kAmber : kCyan);
+    }
   };
   auto copyBg = [&](M5Canvas& dst) {
     if (s == Screen::Robot || !bgReady) memset(dst.getBuffer(), 0, W * W * 2);
@@ -1124,6 +1163,7 @@ void frame(Screen s, const Snapshot& snap, const Status& st, const RobotView& rv
                          (st.fetching ? 0x4000 : 0) | (st.lastFetchOk ? 0x8000 : 0) |
                          (static_cast<uint32_t>(st.link) << 16));
   for (const char* t = st.toast; t && *t; t++) key = hashMix(key, static_cast<uint8_t>(*t));
+  key = hashMix(key, static_cast<uint32_t>(notificationCount));
   const uint32_t shift = millis() / 120000;
   static uint32_t lastShift = 0;
   const bool shiftMoved = shift != lastShift;
@@ -1134,7 +1174,7 @@ void frame(Screen s, const Snapshot& snap, const Status& st, const RobotView& rv
     if (s == Screen::Robot) canvasMain.fillSprite(TFT_BLACK);
     else useBackground(true);
     drawIt();
-    push();
+    push(false);
     settledReady = false;
     nPrev = 0;
   } else if (!settledReady || key != settledKey || shiftMoved) {
@@ -1151,7 +1191,7 @@ void frame(Screen s, const Snapshot& snap, const Status& st, const RobotView& rv
     memcpy(prevBoxes, fx::boxes(), nPrev * sizeof(Box));
     fx::setPass(Pass::Dynamic);
     drawIt();
-    push();
+    push(false);
     settledReady = true;
     settledKey = key;
   } else {
@@ -1214,66 +1254,286 @@ void drawSetup(const char* hotspotName, const char* password, int stations, uint
   push();
 }
 
-// Menu layout: two buttons. The hit areas below are the drawn boxes plus a
-// little margin, so a finger near the edge still counts. (Volume moved to the
-// quick menu in Phase 2.)
-namespace menu {
-constexpr float kBtnW = 300, kBtnH = 68;
-constexpr float kTriviaY = 120, kWifiY = 200, kSpendY = 280, kConnY = 360;
-constexpr float kMargin = 12;
-}  // namespace menu
+namespace {
+constexpr int kSettingsTop = 121, kSettingsStep = 74, kSettingsWidth = 300;
 
-void drawMenu(bool dualBoot, MenuItem pressed) {
-  if (!ready) return;
-  using namespace menu;
+void menuCard(const char* title, const char* value, int y, Rgb accent, bool pressed) {
+  fx::glow(CX, y, 130, accent, pressed ? 0.85f : 0.40f);
+  fx::roundRect(CX, y, kSettingsWidth, 64, 26, pressed ? Rgb{36, 49, 63} : Rgb{15, 22, 31});
+  fx::disc(CX - 123, y, 3.5f, accent);
+  fx::text(title, static_cast<int>(CX), y - (value ? 10 : 0), &pmmfont::title, kText);
+  if (value) fx::text(value, static_cast<int>(CX), y + 17, &pmmfont::small, kGray);
+}
+
+void menuCanvas(const char* heading) {
   fx::bind(canvasMain);
   canvasMain.fillSprite(TFT_BLACK);
-  fx::spaced("MENU", static_cast<int>(CX), 54, &pmmfont::small, kGray, 3);
+  fx::spaced(heading, static_cast<int>(CX), 57, &pmmfont::small, kGray, 3);
+}
 
-  // Play Trivia
-  const bool pt = pressed == MenuItem::PlayTrivia && dualBoot;
-  fx::glow(CX, kTriviaY, 150, Rgb{60, 34, 0}, dualBoot ? (pt ? 1.8f : 1.0f) : 0.3f);
-  fx::roundRect(CX, kTriviaY, kBtnW, kBtnH, 30, pt ? Rgb{70, 52, 20} : Rgb{26, 22, 16});
-  fx::text("Play Trivia", static_cast<int>(CX), static_cast<int>(kTriviaY) - 11, &pmmfont::title,
-           dualBoot ? kAmber : kDim);
-  fx::text(dualBoot ? "turn off and on to come back" : "not installed", static_cast<int>(CX),
-           static_cast<int>(kTriviaY) + 18, &pmmfont::small, kGray);
-
-  // Wi-Fi setup
-  const bool pw = pressed == MenuItem::WifiSetup;
-  fx::glow(CX, kWifiY, 150, Rgb{0, 36, 56}, pw ? 1.8f : 1.0f);
-  fx::roundRect(CX, kWifiY, kBtnW, kBtnH, 30, pw ? Rgb{20, 56, 72} : Rgb{14, 24, 30});
-  fx::text("Wi-Fi setup", static_cast<int>(CX), static_cast<int>(kWifiY) - 11, &pmmfont::title, kText);
-  fx::text("pick a network, type the password", static_cast<int>(CX), static_cast<int>(kWifiY) + 18,
-           &pmmfont::small, kGray);
-
-  // Robot spending
-  const bool ps = pressed == MenuItem::Spending;
-  fx::glow(CX, kSpendY, 150, Rgb{0, 44, 22}, ps ? 1.8f : 1.0f);
-  fx::roundRect(CX, kSpendY, kBtnW, kBtnH, 30, ps ? Rgb{20, 64, 40} : Rgb{14, 28, 20});
-  fx::text("Robot spending", static_cast<int>(CX), static_cast<int>(kSpendY) - 11, &pmmfont::title, kText);
-  fx::text("today, week, month, year, total", static_cast<int>(CX), static_cast<int>(kSpendY) + 18,
-           &pmmfont::small, kGray);
-
-  // Connections (Phase 7b)
-  const bool pc = pressed == MenuItem::Connections;
-  fx::glow(CX, kConnY, 150, Rgb{0, 28, 60}, pc ? 1.8f : 1.0f);
-  fx::roundRect(CX, kConnY, kBtnW, kBtnH, 30, pc ? Rgb{22, 48, 84} : Rgb{14, 20, 34});
-  fx::text("Connections", static_cast<int>(CX), static_cast<int>(kConnY) - 11, &pmmfont::title, kText);
-  fx::text("phone, Wi-Fi, pairing", static_cast<int>(CX), static_cast<int>(kConnY) + 18, &pmmfont::small, kGray);
-
-  fx::text("swipe down or blue = back", static_cast<int>(CX), 426, &pmmfont::small, kDim);
+void menuFooter(const char* label = "Blue = back") {
+  fx::text(label, static_cast<int>(CX), 418, &pmmfont::small, kDim);
   push();
 }
 
+constexpr MenuItem kMainMenu[] = {MenuItem::Notifications, MenuItem::Settings, MenuItem::Spending, MenuItem::PlayTrivia};
+}  // namespace
+
+int settingsHit(int x, int y, int count) {
+  if (fabsf(x - CX) > kSettingsWidth / 2) return -1;
+  for (int i = 0; i < count; ++i) {
+    if (abs(y - (kSettingsTop + i * kSettingsStep)) <= 32) return i;
+  }
+  return -1;
+}
+
+void drawSettings(const char* heading, const char* const* labels, const char* const* values, int count, int pressed) {
+  if (!ready) return;
+  menuCanvas(heading);
+  const Rgb accents[] = {kCyan, kAmber, kGood, Rgb{143, 125, 239}};
+  for (int i = 0; i < count; ++i) {
+    menuCard(labels[i], values ? values[i] : nullptr, kSettingsTop + i * kSettingsStep, accents[i % 4], pressed == i);
+  }
+  menuFooter();
+}
+
+void drawMenu(bool dualBoot, MenuItem pressed, int notificationCount) {
+  char unread[28];
+  snprintf(unread, sizeof(unread), "%d saved", notificationCount);
+  const char* labels[] = {"Notifications", "Settings", "Robot spending", "Play Trivia"};
+  const char* values[] = {unread, "alerts, display, connections", "today and all time", dualBoot ? "switch to TriviaPOD" : "Unavailable"};
+  int row = -1;
+  for (int i = 0; i < 4; ++i) if (pressed == kMainMenu[i]) row = i;
+  drawSettings("MENU", labels, values, 4, row);
+}
+
 MenuItem menuHit(int x, int y) {
-  using namespace menu;
-  const float hw = kBtnW / 2 + kMargin, hh = kBtnH / 2 + kMargin / 2;
-  if (fabsf(x - CX) <= hw && fabsf(y - kTriviaY) <= hh) return MenuItem::PlayTrivia;
-  if (fabsf(x - CX) <= hw && fabsf(y - kWifiY) <= hh) return MenuItem::WifiSetup;
-  if (fabsf(x - CX) <= hw && fabsf(y - kSpendY) <= hh) return MenuItem::Spending;
-  if (fabsf(x - CX) <= hw && fabsf(y - kConnY) <= hh) return MenuItem::Connections;
-  return MenuItem::None;
+  const int row = settingsHit(x, y, 4);
+  return row < 0 ? MenuItem::None : kMainMenu[row];
+}
+
+namespace {
+constexpr int kInboxNavY = 323;
+constexpr int kInboxNavDx = 102;
+constexpr int kInboxClearY = 380;
+constexpr int kInboxClearWidth = 230, kInboxClearHeight = 60;
+
+enum class AlertTheme { Bitcoin, Market, Weather, Quake, Security, General };
+
+AlertTheme alertTheme(const DashboardAlert& alert) {
+  char words[160];
+  snprintf(words, sizeof(words), "%s %s %s", alert.category, alert.title, alert.text);
+  for (char* p = words; *p; ++p) if (*p >= 'A' && *p <= 'Z') *p += 'a' - 'A';
+  if (strstr(words, "quake") || strstr(words, "tsunami")) return AlertTheme::Quake;
+  if (strstr(words, "storm") || strstr(words, "flood") || strstr(words, "gust") || strstr(words, "high wind")) return AlertTheme::Weather;
+  if (strstr(words, "btc") || strstr(words, "bitcoin")) return AlertTheme::Bitcoin;
+  if (strstr(words, "risk")) return AlertTheme::Market;
+  if (strstr(words, "security") || strstr(words, "protocol")) return AlertTheme::Security;
+  return AlertTheme::General;
+}
+
+Rgb alertAccent(const DashboardAlert& alert) {
+  switch (alertTheme(alert)) {
+    case AlertTheme::Bitcoin: return kAmber;
+    case AlertTheme::Market: return Rgb{254, 132, 92};
+    case AlertTheme::Weather: return kCyan;
+    case AlertTheme::Quake: return Rgb{245, 83, 81};
+    case AlertTheme::Security: return Rgb{181, 131, 254};
+    default: return alert.urgent ? Rgb{245, 83, 81} : kCyan;
+  }
+}
+
+void alertArt(const DashboardAlert& alert, float y, float scale, float pulse) {
+  const auto theme = alertTheme(alert);
+  const auto ink = alertAccent(alert);
+  const Rgb dark{16, 25, 36};
+  const auto xAt = [=](float x) { return CX + x * scale; };
+  const auto yAt = [=](float py) { return y + py * scale; };
+  const auto stroke = [&](float x1, float y1, float x2, float y2, float width = 2.0f, float alpha = 1.0f) {
+    fx::line(xAt(x1), yAt(y1), xAt(x2), yAt(y2), width * scale, ink, alpha);
+  };
+  const auto dot = [&](float x, float py, float r, Rgb color) {
+    fx::disc(xAt(x), yAt(py), r * scale, color);
+  };
+  const auto orbit = [&](float radius, float from, float to, float alpha) {
+    fx::arc(CX, y, radius * scale, 1.0f * scale, from, to, ink, ink, alpha);
+  };
+
+  fx::glow(CX, y, 150 * scale, ink, 0.45f + pulse * 0.45f);
+  orbit(63, 18, 159, 0.36f);
+  orbit(63, 198, 339, 0.36f);
+  orbit(73, 120, 154, 0.26f);
+  orbit(73, 300, 334, 0.26f);
+  for (int side : {-1, 1}) {
+    stroke(79 * side, 0, 127 * side, 0, 0.8f, 0.4f);
+    dot(134 * side, 0, 2.3f, ink);
+    stroke(105 * side, -16, 115 * side, -16, 0.8f, 0.4f);
+    stroke(105 * side, 16, 115 * side, 16, 0.8f, 0.4f);
+  }
+
+  switch (theme) {
+    case AlertTheme::Bitcoin: {
+      bitcoinCoin(xAt(-26), yAt(-7), 33 * scale, ink);
+      const float direction = strstr(alert.id, ":up:") ? -1.0f : 1.0f;
+      stroke(12, -13 * direction, 24, -3 * direction);
+      stroke(24, -3 * direction, 36, -8 * direction);
+      stroke(36, -8 * direction, 59, 19 * direction);
+      stroke(46, 19 * direction, 59, 19 * direction);
+      stroke(59, 6 * direction, 59, 19 * direction);
+      break;
+    }
+    case AlertTheme::Market:
+      for (int i = 0; i < 4; ++i) {
+        const float x = -45.0f + 23.0f * i, height = 12.0f + i * 9.0f;
+        fx::roundRect(xAt(x), yAt(29 - height / 2), 14 * scale, height * scale, 3 * scale, ink, 0.5f);
+      }
+      stroke(-54, 9, -29, -4);
+      stroke(-29, -4, -9, 3);
+      stroke(-9, 3, 33, -36);
+      stroke(19, -36, 33, -36);
+      stroke(33, -36, 33, -22);
+      break;
+    case AlertTheme::Weather:
+      dot(-29, -8, 19, ink);
+      dot(-5, -21, 27, ink);
+      dot(24, -9, 20, ink);
+      fx::roundRect(CX, yAt(-4), 88 * scale, 26 * scale, 13 * scale, ink);
+      for (int x : {-34, 27, 43}) stroke(x, 17, x - 10, 33, 1.6f, 0.8f);
+      stroke(6, 9, -12, 28, 2.8f);
+      stroke(-12, 28, 5, 28, 2.8f);
+      stroke(5, 28, -7, 46, 2.8f);
+      break;
+    case AlertTheme::Quake: {
+      const float pts[][2] = {{-61, 3}, {-44, 3}, {-33, -9}, {-22, 14}, {-8, -36},
+                              {4, 38}, {18, -19}, {31, 11}, {42, 3}, {61, 3}};
+      for (int i = 1; i < 10; ++i) stroke(pts[i-1][0], pts[i-1][1], pts[i][0], pts[i][1], 2.4f);
+      stroke(-52, 26, 53, 26, 0.6f, 0.28f);
+      stroke(-52, -21, 53, -21, 0.6f, 0.28f);
+      break;
+    }
+    case AlertTheme::Security: {
+      const float pts[][2] = {{0,-45},{36,-30},{33,10},{20,30},{0,43},{-20,30},{-33,10},{-36,-30},{0,-45}};
+      for (int i = 1; i < 9; ++i) stroke(pts[i-1][0], pts[i-1][1], pts[i][0], pts[i][1], 2.0f);
+      fx::arc(CX, yAt(-6), 11 * scale, 2 * scale, 180, 360, ink, ink);
+      fx::roundRect(CX, yAt(9), 32 * scale, 23 * scale, 5 * scale, ink);
+      dot(0, 8, 3.2f, dark);
+      break;
+    }
+    case AlertTheme::General:
+      fx::roundRect(CX, y, 105 * scale, 62 * scale, 28 * scale, dark);
+      fx::roundRect(xAt(-21), yAt(-5), 14 * scale, 22 * scale, 6 * scale, ink);
+      fx::roundRect(xAt(21), yAt(-5), 14 * scale, 22 * scale, 6 * scale, ink);
+      stroke(-10, 15, 10, 15, 2.1f);
+      break;
+  }
+}
+
+void alertText(const char* start, int y, int maxRows, size_t columns, Rgb color) {
+  for (int row = 0; *start && row < maxRows; ++row) {
+    size_t n = std::min(strlen(start), columns);
+    if (start[n]) {
+      size_t split = n;
+      while (split && start[split] != ' ') --split;
+      if (split >= columns / 2) n = split;
+      while (n && (static_cast<uint8_t>(start[n]) & 0xc0) == 0x80) --n;
+    }
+    if (!n) break;
+    char line[46];
+    snprintf(line, sizeof(line), "%.*s%s", static_cast<int>(n), start,
+             row + 1 == maxRows && start[n] ? "..." : "");
+    fx::text(line, static_cast<int>(CX), y + row * 25, &pmmfont::small, color);
+    start += n;
+    while (*start == ' ') ++start;
+  }
+}
+}
+
+const char* alertType(const DashboardAlert& alert) {
+  switch (alertTheme(alert)) {
+    case AlertTheme::Market: return strstr(alert.id, "btc:") ? "Bitcoin alert" : "Market alert";
+    case AlertTheme::Weather: return "Weather alert";
+    case AlertTheme::Quake: return "Earthquake alert";
+    case AlertTheme::Security: return "Security alert";
+    default: return "New notification";
+  }
+}
+
+void drawIncomingAlert(const DashboardAlert& alert, int additional, uint32_t elapsedMs) {
+  if (!ready) return;
+  menuCanvas(alert.urgent ? "ALERT" : "NOTIFICATION");
+  const Rgb accent = alertAccent(alert);
+  const float pulse = 1.0f - std::min(1.0f, elapsedMs / 450.0f);
+  alertArt(alert, 151, 1.22f, pulse);
+  fx::text(alert.title[0] ? alert.title : alertType(alert), static_cast<int>(CX), 238, &pmmfont::title, accent);
+  alertText(alert.text, 273, 4, 35, kText);
+  char more[28];
+  if (additional > 0) {
+    snprintf(more, sizeof(more), "+%d more in Notifications", additional);
+    fx::text(more, static_cast<int>(CX), 374, &pmmfont::small, kGray);
+  }
+  menuFooter("Blue = close");
+}
+
+int inboxListHit(int x, int y, int first, int total) {
+  const int row = settingsHit(x, y, std::min(3, total - first));
+  if (row >= 0) return first + row;
+  if (abs(y - 353) > 23) return -1;
+  if (first > 0 && abs(x - (CX - 91)) <= 54) return -2;
+  if (first + 3 < total && abs(x - (CX + 91)) <= 54) return -3;
+  return -1;
+}
+
+void drawInboxList(const DashboardAlert* const* alerts, int first, int total, int pressed) {
+  if (!ready) return;
+  menuCanvas("NOTIFICATIONS");
+  if (!total) fx::text("No notifications", static_cast<int>(CX), 221, &pmmfont::title, kText);
+  for (int i = 0; i < 3 && alerts[i]; ++i) {
+    const auto& alert = *alerts[i];
+    char preview[35];
+    snprintf(preview, sizeof(preview), "%.29s%s", alert.text, strlen(alert.text) > 29 ? "..." : "");
+    menuCard(alert.title[0] ? alert.title : alertType(alert), preview, kSettingsTop + i * kSettingsStep,
+             alertAccent(alert), pressed == first + i);
+  }
+  if (first > 0) fx::text("Newer", static_cast<int>(CX - 91), 353, &pmmfont::small, kCyan);
+  if (first + 3 < total) fx::text("Older", static_cast<int>(CX + 91), 353, &pmmfont::small, kCyan);
+  menuFooter();
+}
+
+InboxItem inboxHit(int x, int y, int index, int count) {
+  if (!count) return InboxItem::None;
+  if (abs(y - kInboxClearY) <= kInboxClearHeight / 2 && abs(x - CX) <= kInboxClearWidth / 2) return InboxItem::Clear;
+  if (abs(y - kInboxNavY) > 23) return InboxItem::None;
+  if (index > 0 && abs(x - (CX - kInboxNavDx)) <= 57) return InboxItem::Previous;
+  if (index + 1 < count && abs(x - (CX + kInboxNavDx)) <= 57) return InboxItem::Next;
+  return InboxItem::None;
+}
+
+void drawNotifications(const DashboardAlert* alert, int index, int count, InboxItem pressed) {
+  if (!ready) return;
+  fx::bind(canvasMain);
+  canvasMain.fillSprite(TFT_BLACK);
+  fx::spaced("NOTIFICATIONS", static_cast<int>(CX), 70, &pmmfont::small, kGray, 3);
+  if (!alert) {
+    fx::text("No notifications", static_cast<int>(CX), 222, &pmmfont::title, kText);
+  } else {
+    char position[32];
+    snprintf(position, sizeof(position), "%d of %d", index + 1, count);
+    fx::text(position, static_cast<int>(CX), 89, &pmmfont::small, kDim);
+    alertArt(*alert, 139, 0.62f, 0);
+    fx::text(alert->title[0] ? alert->title : alertType(*alert), static_cast<int>(CX), 194, &pmmfont::title, alertAccent(*alert));
+    alertText(alert->text, 222, 4, 34, kText);
+    auto button = [&](InboxItem item, const char* label, int x, int y, int width) {
+      fx::roundRect(x, y, width, 42, 19, pressed == item ? Rgb{39, 61, 74} : Rgb{18, 31, 43});
+      fx::text(label, x, y, &pmmfont::small, kText);
+    };
+    if (index > 0) button(InboxItem::Previous, "Newer", CX - kInboxNavDx, kInboxNavY, 104);
+    if (index + 1 < count) button(InboxItem::Next, "Older", CX + kInboxNavDx, kInboxNavY, 104);
+    fx::roundRect(CX, kInboxClearY, kInboxClearWidth, kInboxClearHeight, 27,
+                  pressed == InboxItem::Clear ? Rgb{67, 103, 119} : Rgb{23, 57, 71});
+    fx::text("Clear", static_cast<int>(CX), kInboxClearY, &pmmfont::body, kText);
+  }
+  fx::text("Blue = back", static_cast<int>(CX), 426, &pmmfont::small, kDim);
+  push();
 }
 
 // ---------------------------------------------------------------- Connections (Phase 7b)

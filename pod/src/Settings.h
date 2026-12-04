@@ -15,6 +15,7 @@ namespace cfg {
 // android/PocketLink/minimux.properties: keep the two the same.
 #define MINIMUX_BRAIN "https://pod-assistant.YOUR-ACCOUNT.workers.dev"
 constexpr const char* kBrainUrl = MINIMUX_BRAIN;
+constexpr const char* kBrainUrlAlerts = MINIMUX_BRAIN "/dashboard-alerts";
 // POST a WAV (or {"text":..}) with the x-pod-token header from Secrets.h.
 constexpr const char* kAskUrl = MINIMUX_BRAIN "/ask";
 // The natural voice (Kokoro through the Worker, ~$0.0002 an answer): raw

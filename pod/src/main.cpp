@@ -22,6 +22,7 @@
 #include <WiFi.h>
 #include <esp_attr.h>
 #include <esp_heap_caps.h>
+#include <esp_sleep.h>
 #include <esp_system.h>
 
 #include <algorithm>
@@ -34,6 +35,7 @@
 #include "DevServer.h"
 #include "Net.h"
 #include "Networks.h"
+#include "NotificationInbox.h"
 #include "Ui.h"
 #include "Link.h"
 #include "Robot.h"
@@ -58,7 +60,8 @@ constexpr bool kDev = true;
 constexpr bool kDev = false;
 #endif
 
-enum class Mode : uint8_t { Dashboard, Menu, Setup, Quick, Spending, WifiPick, Detail, Connections, Reminder };
+enum class Mode : uint8_t { Dashboard, Menu, Setup, Quick, Spending, WifiPick, Detail, Connections, Reminder,
+                            Notifications, NotificationDetail, Settings, IncomingAlert };
 enum class NetJob : uint8_t { None, Fetch, Ask };
 
 Mode mode = Mode::Dashboard;
@@ -206,7 +209,8 @@ void updateReminders(bool recordingNow) {
   const int off = phone::takeReminderOff();
   if (off) net::dropReminder(off);
   if (off && mode == Mode::Reminder && off == remId) closeOverlay();
-  if (mode == Mode::Reminder || mode == Mode::Setup || mode == Mode::WifiPick || recordingNow || phone::pairingCode()) return;
+  if (mode == Mode::Reminder || mode == Mode::IncomingAlert || mode == Mode::Setup || mode == Mode::WifiPick ||
+      recordingNow || phone::pairingCode()) return;
   int id = 0;
   char t[124];
   if (phone::takeReminder(&id, t, sizeof(t)) || net::takeReminder(&id, t, sizeof(t))) openReminder(id, t);
@@ -224,10 +228,48 @@ void applyRoute(int r, bool save) {
   dirty = true;
 }
 
+// Deep sleep delay in minutes of screen off on battery (0 = never), picked in the menu. Saved as "dsl".
+constexpr int kSleepChoices[] = {10, 30, 60, 120, 0};
+constexpr int kSleepChoiceN = sizeof(kSleepChoices) / sizeof(kSleepChoices[0]);
+int deepSleepMin = static_cast<int>(cfg::kDeepSleepAfterMs / 60000UL);
+enum class AlertAudio : uint8_t { Silent, Chime, Voice };
+AlertAudio alertAudio = AlertAudio::Chime;
+bool alertQuietHours = false;
+enum class SettingsPage : uint8_t { Root, Alerts, Display, Connections, Sound };
+SettingsPage settingsPage = SettingsPage::Root;
+int settingsPressed = -1;
+
+bool validSleepChoice(int m) {
+  for (int i = 0; i < kSleepChoiceN; i++) if (kSleepChoices[i] == m) return true;
+  return false;
+}
+
+void saveDeepSleep() {
+  Preferences p;
+  if (p.begin("pmm", false, "pmm_nvs")) {
+    p.putInt("dsl", deepSleepMin);
+    p.end();
+  }
+}
+
+// The menu button's second line.
+const char* deepSleepText() {
+  static char t[48];
+  if (deepSleepMin == 0) snprintf(t, sizeof(t), "never (only the link rests)");
+  else if (deepSleepMin < 60) snprintf(t, sizeof(t), "after %d min with the screen off", deepSleepMin);
+  else if (deepSleepMin == 60) snprintf(t, sizeof(t), "after 1 hour with the screen off");
+  else snprintf(t, sizeof(t), "after %d hours with the screen off", deepSleepMin / 60);
+  return t;
+}
+
 void loadSettings() {
   Preferences p;
   if (p.begin("pmm", true, "pmm_nvs")) {
     routeMode = p.getInt("cmode", 0);
+    deepSleepMin = p.getInt("dsl", deepSleepMin);
+    alertAudio = static_cast<AlertAudio>(std::clamp(static_cast<int>(p.getInt("alertaudio", 1)), 0, 2));
+    alertQuietHours = p.getInt("alertquiet", 0) != 0;
+    if (!validSleepChoice(deepSleepMin)) deepSleepMin = static_cast<int>(cfg::kDeepSleepAfterMs / 60000UL);
     brightStep = p.getInt("bri", kBrightDefault);
     vibrationOn = p.getInt("vib", 1) != 0;
     voiceOn = p.getInt("voc", 1) != 0;
@@ -328,20 +370,120 @@ void setRobot(ui::RobotMode m) {
   rv.since = millis();
 }
 
+NotificationInbox notificationInbox;
+int notificationIndex = 0;
+int notificationFirst = 0;
+int inboxPressed = -1;
+Mode notificationReturnMode = Mode::Menu;
+ui::InboxItem notificationPressed = ui::InboxItem::None;
+String previousAlertIds;
+DashboardAlert pendingAlert, incomingAlert;
+int pendingAlertCount = 0, incomingAdditional = 0;
+uint32_t incomingAt = 0;
+bool alertSpeaking = false;
+Mode alertReturnMode = Mode::Dashboard;
+
+void openNotifications(Mode returnMode) {
+  notificationReturnMode = returnMode;
+  mode = Mode::Notifications;
+  notificationFirst = 0;
+  notificationIndex = 0;
+  notificationPressed = ui::InboxItem::None;
+  inboxPressed = -1;
+  menuPressed = ui::MenuItem::None;
+  dirty = true;
+}
+
+bool quietForAlerts() {
+  if (!alertQuietHours) return false;
+  if (!board::clockValid()) return true;
+  const time_t now = time(nullptr);
+  tm local{};
+  localtime_r(&now, &local);
+  return local.tm_hour >= 23 || local.tm_hour < 7;
+}
+
+void captureDashboardAlerts(const Snapshot& next) {
+  if (!board::clockValid() || !next.alertCount) return;
+  const auto now = time(nullptr);
+  const int countBefore = notificationInbox.count();
+  const DashboardAlert* announce = nullptr;
+  for (int i = next.alertCount - 1; i >= 0; --i) {
+    const auto& event = next.alerts[i];
+    if (event.expiresAt <= now || !notificationInbox.add(event, now)) continue;
+    LOG_INF(TAG, "notification saved: %s", event.id);
+    const String key = String("\n") + event.id + "\n";
+    if (previousAlertIds.indexOf(key) >= 0) continue;
+    if (!announce || event.urgent || !announce->urgent) announce = &event;
+  }
+  const int added = notificationInbox.count() - countBefore;
+  if (!added) return;
+  dirty = true;
+  if (mode == Mode::NotificationDetail && countBefore) notificationIndex += added;
+  if (mode == Mode::Notifications && inboxPressed >= 0) {
+    notificationFirst += added;
+    inboxPressed += added;
+  }
+  if (!announce || quietForAlerts()) return;
+  if (!pendingAlertCount || announce->urgent || !pendingAlert.urgent) pendingAlert = *announce;
+  pendingAlertCount = std::min(NotificationInbox::kCapacity, pendingAlertCount + added);
+}
+
+void showPendingAlert(const board::Input& in) {
+  if (!pendingAlertCount) return;
+  if (quietForAlerts() || pendingAlert.expiresAt <= time(nullptr)) {
+    pendingAlertCount = 0;
+    return;
+  }
+  if (mode == Mode::IncomingAlert || mode == Mode::Setup || mode == Mode::WifiPick || mode == Mode::Reminder ||
+      mode == Mode::Detail || mode == Mode::NotificationDetail || board::light() == board::Light::Off ||
+      in.any() || in.pressed || in.greenDown ||
+      recording || askQueued || phone::pairingCode() || net::state() != net::State::Idle || voice::speaking() ||
+      rv.mode == ui::RobotMode::Thinking || rv.mode == ui::RobotMode::Listening || rv.mode == ui::RobotMode::Speaking) return;
+  incomingAlert = pendingAlert;
+  incomingAdditional = pendingAlertCount - 1;
+  pendingAlertCount = 0;
+  incomingAt = millis();
+  alertReturnMode = mode;
+  mode = Mode::IncomingAlert;
+  board::wake();
+  alertSpeaking = false;
+  if (alertAudio != AlertAudio::Silent) {
+    if (alertAudio == AlertAudio::Voice && incomingAlert.urgent && volumeStep > 0 &&
+        voice::render(ui::alertType(incomingAlert))) {
+      voice::play();
+      alertSpeaking = true;
+    } else {
+      board::beep(incomingAlert.urgent ? 740 : 880, 75, 35);
+      board::beep(incomingAlert.urgent ? 1100 : 1175, 95);
+    }
+    if (incomingAlert.urgent) board::vibrate(160, 110, 2);
+  }
+  LOG_INF(TAG, "incoming alert card: %s", incomingAlert.id);
+  dirty = true;
+}
+
 void onNewSnapshot(const Snapshot& next) {
+  // The paired phone gets this time over HTTPS. A Bluetooth-only pod may never run NTP.
+  if (!board::clockValid() && next.sharedAlerts && next.alertServerTime >= 1700000000LL &&
+      next.alertServerTime < 4102444800LL) {
+    board::setClock(static_cast<time_t>(next.alertServerTime));
+  }
   const Snapshot before = snap;
   snap = next;
+  captureDashboardAlerts(snap);
+  if (!snap.valid) return;
   ui::dataArrived(before, snap);
   // the robot glances at the number that changed (risk left, solar right)
   if (before.valid && before.score != snap.score) robot::glance(-1);
   else if (before.valid && abs(before.solar.w - snap.solar.w) > std::max(200, before.solar.w / 5)) robot::glance(1);
   const int last = loadLastBand();
-  if (last >= 0 && last != snap.bandIndex) {
+  if (!snap.sharedAlerts && last >= 0 && last != snap.bandIndex) {
     // The score moved into a new band: buzz, wake, show the risk screen.
     LOG_INF(TAG, "band %d -> %d", last, snap.bandIndex);
     board::vibrate(220, 140, 3);
     board::wake();
-    if (rv.mode == ui::RobotMode::Idle) {
+    if (mode == Mode::Dashboard && rv.mode == ui::RobotMode::Idle) {
       screen = ui::Screen::Home;
       ui::enter(screen);
       robot::surprise();  // "oh!"
@@ -370,10 +512,7 @@ void linkSleep() {
     return;
   }
   if (!screenOffSince) screenOffSince = now;
-  if (checkinUntil) {
-    if (static_cast<int32_t>(checkinUntil - now) > 0) return;  // a check-in is on
-    checkinUntil = 0;
-  }
+  if (checkinUntil) return;  // updateNet owns completion or expiry
   const bool busy = net::state() != net::State::Idle || recording || phone::pairingCode() != 0 ||
                     phone::pairingLeftMs() > 0;
   if (!busy && now - screenOffSince >= cfg::kLinkRestAfterMs) phone::rest(true);
@@ -394,7 +533,12 @@ void updateNet() {
       } else {
         snprintf(lastError, sizeof(lastError), "%s", net::error());
       }
-      nextFetchAt = millis() + (net::fetchOk() ? cfg::kPollMs : cfg::kRetryMs);
+      // A failed first fetch right after a start or a deep-sleep wake is usually the phone still
+      // reconnecting (measured 2026-12-02: the dashboard came 60 s after the wake, the length of the
+      // retry wait). Look again in 4 s during the first two minutes, then the usual minute.
+      const bool phoneComing = !net::fetchOk() && millis() < 120000UL && phone::enabled() && phone::bonded() &&
+                               net::route() != net::Route::WifiOnly && !phone::ready();
+      nextFetchAt = millis() + (net::fetchOk() ? cfg::kPollMs : phoneComing ? 4000UL : cfg::kRetryMs);
     } else if (netJob == NetJob::Ask) {
       const net::AskResult& r = net::ask();
       if (r.totals.valid) setTotals(r.totals);
@@ -428,24 +572,27 @@ void updateNet() {
     dirty = true;
   }
 
-  if (mode != Mode::Dashboard || net::state() != net::State::Idle) return;
+  if (net::state() != net::State::Idle || mode == Mode::Setup || mode == Mode::WifiPick || phone::pairingCode()) return;
+  const bool screenOff = board::light() == board::Light::Off;
+  if (screenOff && mode != Mode::Dashboard) return;
 
   // a question waits (typed in dev, or recorded while a fetch ran)
   if (askQueued) {
-    if (net::startAsk(askTyped[0] ? nullptr : rec, askTyped[0] ? size_t{0} : recLen.load(), askTyped[0] ? askTyped : nullptr)) {
+    if (mode == Mode::Dashboard &&
+        net::startAsk(askTyped[0] ? nullptr : rec, askTyped[0] ? size_t{0} : recLen.load(), askTyped[0] ? askTyped : nullptr)) {
       netJob = NetJob::Ask;
       askQueued = false;
     }
     return;
   }
   // the dashboard, every 5 minutes (not while the robot is busy)
-  const bool robotBusy = recording || rv.mode == ui::RobotMode::Thinking;
+  const bool robotBusy = recording || voice::speaking() || rv.mode == ui::RobotMode::Thinking;
   // screen off: every 30 minutes only (it refreshes at once on waking: overdue)
-  const bool offHold = board::light() == board::Light::Off && lastFetchStart &&
+  const bool offHold = screenOff && lastFetchStart &&
                        millis() - lastFetchStart < cfg::kOffPollMs;
-  // no dashboard feed (Settings.h): nothing to fetch
-  if (!cfg::kHasFeed) nextFetchAt = millis() + 3600UL * 1000UL;
-  if (cfg::kHasFeed && !robotBusy && !offHold && static_cast<int32_t>(millis() - nextFetchAt) >= 0) {
+  // Without a dashboard feed, check private alerts during awake refreshes.
+  if (!robotBusy && !offHold && (!screenOff || cfg::kHasFeed) &&
+      static_cast<int32_t>(millis() - nextFetchAt) >= 0) {
     // link sleep: a refresh with the screen off on battery goes through the phone, so wake the
     // link and wait for it (up to kCheckinMs); with no phone, skip this refresh (no Wi-Fi in a pocket)
     if (board::light() == board::Light::Off && !board::onUsb() && phone::enabled() && phone::bonded() &&
@@ -461,8 +608,9 @@ void updateNet() {
       nextFetchAt = millis() + cfg::kOffPollMs;  // the phone is not here: skip this one
       return;
     }
+    checkinUntil = 0;  // the phone is ready, or this refresh uses Wi-Fi
     lastFetchStart = millis();
-    if (networks::count() == 0) {
+    if (!phone::ready() && networks::count() == 0) {
       status.noNetworks = true;
       nextFetchAt = millis() + cfg::kRetryMs;
       return;
@@ -610,44 +758,123 @@ void frameStats() {
 // %, its voltage, USB or not and the minutes the screen has been on so far,
 // 48 hours kept in memory. Typed "b" over the USB cable prints it, so a night
 // on battery can be read the next morning.
+//
+// Deep sleep (2026-12-02): the log lives in RTC memory, which keeps its content through deep sleep
+// and through a software restart (not through a power cut: the magic number says so). The minute
+// column counts the time asleep too, so a night shows as one stretch.
 struct BatEntry {
-  uint32_t minute;   // since start-up
+  uint32_t minute;    // since the first start-up, counting the deep sleep
   uint16_t mv;
   int8_t pct;
   uint8_t usb;
-  uint32_t onMin;    // screen-on minutes since start-up
-  uint32_t restMin;  // minutes the phone link rested (link sleep) since start-up
+  uint16_t onMin;     // screen-on minutes since the first start-up
+  uint16_t restMin;   // minutes the phone link rested (link sleep)
+  uint16_t deepMin;   // minutes in deep sleep
 };
 constexpr int kBatLogN = 288;
-BatEntry batLog[kBatLogN];
-int batCount = 0, batHead = 0;
-uint32_t batNextMs = 0, screenOnMs = 0, screenTickMs = 0, restMs = 0;
+constexpr uint32_t kBatMagic = 0x42415431;  // "BAT1"
+struct BatState {
+  uint32_t magic;
+  int count, head;
+  uint32_t baseMs;      // time before this boot, in ms (deep sleep included)
+  uint32_t screenOnMs, restMs, deepMs;
+  uint32_t lastMinute;  // minute of the newest entry
+  BatEntry log[kBatLogN];
+};
+RTC_NOINIT_ATTR BatState bat;
+uint32_t batNextMs = 0, screenTickMs = 0;
+
+// Call once in setup(). sleptS: seconds of deep sleep before this boot (0 = none or unknown).
+void batteryLogInit(bool wokeDeep, uint32_t sleptS) {
+  // after a power cut the RTC memory is garbage; after a restart or a deep sleep it is the old log
+  const bool keep = bat.magic == kBatMagic && bat.count >= 0 && bat.count <= kBatLogN && bat.head >= 0 &&
+                    bat.head < kBatLogN && esp_reset_reason() != ESP_RST_POWERON;
+  if (!keep) {
+    memset(&bat, 0, sizeof(bat));
+    bat.magic = kBatMagic;
+    return;
+  }
+  bat.baseMs = bat.lastMinute * 60000UL;
+  if (wokeDeep) {
+    bat.baseMs += sleptS * 1000UL;
+    bat.deepMs += sleptS * 1000UL;
+  }
+  batNextMs = 0;  // a first entry at once: it shows the level after the sleep
+}
 
 void batteryLog() {
   const uint32_t now = millis();
-  if (screenTickMs && board::light() != board::Light::Off) screenOnMs += now - screenTickMs;
-  if (screenTickMs && phone::isResting()) restMs += now - screenTickMs;
+  if (screenTickMs && board::light() != board::Light::Off) bat.screenOnMs += now - screenTickMs;
+  if (screenTickMs && phone::isResting()) bat.restMs += now - screenTickMs;
   screenTickMs = now;
-  if (static_cast<int32_t>(now - batNextMs) < 0) return;
+  if (batNextMs && static_cast<int32_t>(now - batNextMs) < 0) return;
   batNextMs = now + cfg::kBatLogMs;
-  BatEntry& e = batLog[batHead];
-  e.minute = now / 60000;
+  BatEntry& e = bat.log[bat.head];
+  e.minute = (bat.baseMs + now) / 60000;
   e.mv = static_cast<uint16_t>(std::max(0, board::batteryMv()));
   e.pct = static_cast<int8_t>(board::batteryLevel());
   e.usb = board::onUsb() ? 1 : 0;
-  e.onMin = screenOnMs / 60000;
-  e.restMin = restMs / 60000;
-  batHead = (batHead + 1) % kBatLogN;
-  batCount = std::min(batCount + 1, kBatLogN);
+  e.onMin = static_cast<uint16_t>(std::min<uint32_t>(bat.screenOnMs / 60000, 65535));
+  e.restMin = static_cast<uint16_t>(std::min<uint32_t>(bat.restMs / 60000, 65535));
+  e.deepMin = static_cast<uint16_t>(std::min<uint32_t>(bat.deepMs / 60000, 65535));
+  bat.lastMinute = e.minute;
+  bat.head = (bat.head + 1) % kBatLogN;
+  bat.count = std::min(bat.count + 1, kBatLogN);
 }
 
 void printBatteryLog() {
-  Serial.printf("battery log (%d entries, every 10 min): minute, %%, mV, usb, screen-on minutes, link-rest minutes\n", batCount);
-  for (int i = 0; i < batCount; i++) {
-    const BatEntry& e = batLog[(batHead - batCount + i + kBatLogN) % kBatLogN];
-    Serial.printf("%lu, %d, %u, %u, %lu, %lu\n", static_cast<unsigned long>(e.minute), e.pct, e.mv, e.usb,
-                  static_cast<unsigned long>(e.onMin), static_cast<unsigned long>(e.restMin));
+  Serial.printf("battery log (%d entries, every 10 min): minute, %%, mV, usb, screen-on minutes, link-rest minutes, deep-sleep minutes\n",
+                static_cast<int>(bat.count));
+  for (int i = 0; i < bat.count; i++) {
+    const BatEntry& e = bat.log[(bat.head - bat.count + i + kBatLogN) % kBatLogN];
+    Serial.printf("%lu, %d, %u, %u, %u, %u, %u\n", static_cast<unsigned long>(e.minute), e.pct, e.mv, e.usb, e.onMin,
+                  e.restMin, e.deepMin);
   }
+}
+
+// Deep sleep: after kDeepSleepAfterMs of screen off on battery with nothing going on (see linkSleep()).
+// The serial command "z" asks for it at once, also on USB (to test the wake-up with the cable in).
+bool deepSleepRequested = false;
+esp_sleep_wakeup_cause_t diagWakeCause = ESP_SLEEP_WAKEUP_UNDEFINED;
+bool diagDeepWake = false;
+uint32_t diagSleepSeconds = 0;
+
+void enterDeepSleep(const char* why) {
+  LOG_INF(TAG, "deep sleep: %s", why);
+  batNextMs = 0;  // one more entry now: the level at the start of the sleep
+  batteryLog();
+  if (recording) stopRecording(false);
+  voice::stop();
+  phone::rest(true);       // no advertising, the phone is let go
+  if (WiFi.getMode() != WIFI_OFF) {  // else the stack logs an error: it was never started
+    WiFi.disconnect(true);
+    WiFi.mode(WIFI_OFF);
+  }
+  delay(50);
+  if (!board::deepSleep()) {
+    // it did not sleep (a button reads down): the screen stays off, try again later
+    LOG_WRN(TAG, "deep sleep did not start");
+  }
+}
+
+void deepSleepCheck() {
+  static uint32_t retryAt = 0;
+  const uint32_t now = millis();
+  if (deepSleepRequested) {
+    deepSleepRequested = false;
+    enterDeepSleep("serial z");
+    retryAt = now + 60UL * 1000UL;
+    return;
+  }
+  if (deepSleepMin == 0 || !screenOffSince) return;  // never, or screen on, USB or setup: linkSleep() zeroes it
+  if (now - screenOffSince < static_cast<uint32_t>(deepSleepMin) * 60000UL) return;
+  if (retryAt && static_cast<int32_t>(retryAt - now) > 0) return;
+  const bool busy = net::state() != net::State::Idle || recording || phone::pairingCode() != 0 ||
+                    phone::pairingLeftMs() > 0 || checkinUntil != 0 || mode == Mode::Reminder ||
+                    mode == Mode::Setup || board::onUsb() || board::light() != board::Light::Off;
+  if (busy) return;
+  enterDeepSleep("screen off long enough");
+  retryAt = now + 5UL * 60UL * 1000UL;
 }
 
 // pod-dev: "s0".."s3" over the USB cable shows that screen (0 home, 1 risk,
@@ -661,6 +888,27 @@ void serialCommands() {
     if (c == 10 || c == 13) {  // end of line
       line[len] = 0;
       if (len == 1 && line[0] == 'b') printBatteryLog();
+      if (len == 1 && line[0] == 'd') {
+        Serial.printf("status: reset=%u wake=%u deep_wake=%u sleep_s=%lu delay_min=%d off_s=%lu "
+                      "usb=%u rested=%u checkin=%u net=%u route=%u via=%u alerts=%d private_feed=%u clock=%u inbox=%d\n",
+                      static_cast<unsigned>(esp_reset_reason()), static_cast<unsigned>(diagWakeCause),
+                      diagDeepWake ? 1U : 0U, static_cast<unsigned long>(diagSleepSeconds), deepSleepMin,
+                      static_cast<unsigned long>(screenOffSince ? (millis() - screenOffSince) / 1000 : 0),
+                      board::onUsb() ? 1U : 0U, phone::isResting() ? 1U : 0U, checkinUntil ? 1U : 0U,
+                      static_cast<unsigned>(net::state()), static_cast<unsigned>(net::route()),
+                      static_cast<unsigned>(net::lastVia()), snap.alertCount, snap.sharedAlerts ? 1U : 0U,
+                      board::clockValid() ? 1U : 0U, notificationInbox.count());
+      }
+      if (len == 1 && line[0] == 'r') {
+        board::wake();
+        nextFetchAt = millis();
+      }
+      if (len == 1 && line[0] == 'n' && (mode == Mode::Dashboard || mode == Mode::Menu)) {
+        board::wake();
+        openNotifications(mode);
+        Serial.println("notifications list open");
+      }
+      if (len == 1 && line[0] == 'z') deepSleepRequested = true;
       if (kDev && len == 2 && line[0] == 's' && line[1] >= '0' && line[1] <= '3') {
         board::wake();
         mode = Mode::Dashboard;
@@ -676,7 +924,55 @@ void serialCommands() {
   }
 }
 
+int settingsRows() {
+  switch (settingsPage) {
+    case SettingsPage::Root: return 4;
+    case SettingsPage::Sound: return 3;
+    default: return 2;
+  }
+}
+
+void drawSettingsPage() {
+  switch (settingsPage) {
+    case SettingsPage::Root: {
+      const char* labels[] = {"Alerts", "Display & power", "Connections", "Sound & haptics"};
+      const char* values[] = {"chime, voice, quiet hours", "brightness and deep sleep", "phone and Wi-Fi", "volume, voice, vibration"};
+      ui::drawSettings("SETTINGS", labels, values, 4, settingsPressed);
+      break;
+    }
+    case SettingsPage::Alerts: {
+      const char* labels[] = {"Alert sound", "Quiet hours"};
+      const char* sound = alertAudio == AlertAudio::Silent ? "Silent" : alertAudio == AlertAudio::Chime ? "Chime" : "Voice for urgent alerts";
+      const char* values[] = {sound, alertQuietHours ? "11 PM to 7 AM" : "Off"};
+      ui::drawSettings("ALERTS", labels, values, 2, settingsPressed);
+      break;
+    }
+    case SettingsPage::Display: {
+      const char* labels[] = {"Brightness", "Deep sleep"};
+      const char* brightness[] = {"Low", "Medium", "High"};
+      const char* values[] = {brightness[brightStep], deepSleepText()};
+      ui::drawSettings("DISPLAY & POWER", labels, values, 2, settingsPressed);
+      break;
+    }
+    case SettingsPage::Connections: {
+      const char* labels[] = {"Phone & route", "Wi-Fi setup"};
+      const char* values[] = {routeName(routeMode), "pick a saved or new network"};
+      ui::drawSettings("CONNECTIONS", labels, values, 2, settingsPressed);
+      break;
+    }
+    case SettingsPage::Sound: {
+      const char* labels[] = {"Volume", "Assistant voice", "Vibration"};
+      char volume[20];
+      snprintf(volume, sizeof(volume), "%d of %d", volumeStep, ui::kVolumeSteps);
+      const char* values[] = {volumeStep ? volume : "Muted", voiceOn ? "On" : "Off", vibrationOn ? "On" : "Off"};
+      ui::drawSettings("SOUND & HAPTICS", labels, values, 3, settingsPressed);
+      break;
+    }
+  }
+}
+
 void draw() {
+  ui::setNotificationCount(notificationInbox.count());
   status.battery = board::batteryLevel();
   status.usb = board::onUsb();
   status.online = net::online();
@@ -699,7 +995,18 @@ void draw() {
   if (mode == Mode::Setup) {
     ui::drawSetup(networks::setupName(), networks::setupPassword(), networks::setupStations(), networks::setupHits());
   } else if (mode == Mode::Menu) {
-    ui::drawMenu(dualBoot, menuPressed);
+    ui::drawMenu(dualBoot, menuPressed, notificationInbox.count());
+  } else if (mode == Mode::Settings) {
+    drawSettingsPage();
+  } else if (mode == Mode::IncomingAlert) {
+    ui::drawIncomingAlert(incomingAlert, incomingAdditional, millis() - incomingAt);
+  } else if (mode == Mode::Notifications) {
+    const DashboardAlert* rows[] = {notificationInbox.at(notificationFirst), notificationInbox.at(notificationFirst + 1),
+                                    notificationInbox.at(notificationFirst + 2)};
+    ui::drawInboxList(rows, notificationFirst, notificationInbox.count(), inboxPressed);
+  } else if (mode == Mode::NotificationDetail) {
+    ui::drawNotifications(notificationInbox.at(notificationIndex), notificationIndex,
+                          notificationInbox.count(), notificationPressed);
   } else if (mode == Mode::WifiPick) {
     drawWifi();
   } else if (mode == Mode::Connections) {
@@ -1046,10 +1353,17 @@ void setup() {
   gDiag[1]++;
   gDiag[2] = static_cast<uint32_t>(esp_reset_reason());
   diag(3, 1);
+  const bool wokeDeep = board::wokeFromDeepSleep();
+  diagWakeCause = esp_sleep_get_wakeup_cause();
+  diagDeepWake = wokeDeep;
   board::begin();
   diag(3, 2);
   board::setTimeZone(cfg::kTimeZone);
   board::syncClock();
+  const uint32_t sleptS = board::clockValid() ? board::deepSleepSeconds() : 0;
+  diagSleepSeconds = sleptS;
+  batteryLogInit(wokeDeep, sleptS);
+  if (wokeDeep) LOG_INF(TAG, "woke from deep sleep after %lu s", static_cast<unsigned long>(sleptS));
   board::imuOff();
   ui::begin();
   diag(3, 3);
@@ -1058,6 +1372,11 @@ void setup() {
   voice::begin();
   loadVolume();
   loadSettings();
+  notificationInbox.load();
+  {
+    Preferences prefs;
+    if (prefs.begin("pmm", true, "pmm_nvs")) previousAlertIds = prefs.getString("eventids", "\n");
+  }
   loadSpend();
   loadTotals();
   diag(3, 5);
@@ -1190,10 +1509,14 @@ void loop() {
   static board::Light lastLight = board::Light::On;
   if ((board::light() == board::Light::Off) != (lastLight == board::Light::Off)) {
     phone::lowPower(board::light() == board::Light::Off);
+    if (board::light() != board::Light::Off && lastFetchStart && millis() - lastFetchStart >= 15000) {
+      nextFetchAt = millis();
+    }
   }
   lastLight = board::light();
   linkSleep();
   batteryLog();
+  deepSleepCheck();
   if (in.any() || in.pressed) robot::poke();  // wakes it from sleepy
   // the pairing code must stay readable while the phone asks for it
   static bool wasPairing = false;
@@ -1254,7 +1577,20 @@ void loop() {
 
   const bool touchDown = M5.Touch.getDetail().isPressed();
 
-  if (mode == Mode::Setup) {
+  const bool badgeTap = in.tap && !wokeOnly && !recording && !phone::pairingCode() &&
+      mode != Mode::Setup && mode != Mode::WifiPick && mode != Mode::Reminder && mode != Mode::Notifications &&
+      ui::notificationBadgeHit(mode == Mode::Dashboard ? screen : ui::Screen::Count, in.x, in.y);
+  if (badgeTap) {
+    if (mode == Mode::NotificationDetail) {
+      mode = Mode::Notifications;
+      dirty = true;
+    } else {
+      if (alertSpeaking) voice::stop();
+      alertSpeaking = false;
+      openNotifications(mode == Mode::IncomingAlert ? alertReturnMode : mode);
+    }
+    board::vibrate(25);
+  } else if (mode == Mode::Setup) {
     networks::setupLoop();
     if (networks::setupSaved()) {
       ui::drawMessage("Saved", "Restarting to connect...");
@@ -1265,6 +1601,19 @@ void loop() {
     if ((in.blue || (in.swipeDown && !wokeOnly)) && networks::count() > 0) leaveSetup();
   } else if (mode == Mode::WifiPick) {
     updateWifiPick(in, wokeOnly);
+  } else if (mode == Mode::IncomingAlert) {
+    const uint32_t elapsed = millis() - incomingAt;
+    if (in.blue || (in.tap && !wokeOnly) || elapsed >= 8000 || board::light() == board::Light::Off) {
+      if (alertSpeaking) voice::stop();
+      alertSpeaking = false;
+      if (alertReturnMode == Mode::Dashboard) closeOverlay();
+      else {
+        mode = alertReturnMode;
+        dirty = true;
+      }
+    } else if (elapsed < 480 && millis() - lastDraw >= 45) {
+      dirty = true;
+    }
   } else if (mode == Mode::Reminder) {
     // tap = done, any swipe = again in an hour, blue = close (it stays open on the phone)
     const bool swiped = in.swipeUp || in.swipeDown || in.swipeLeft || in.swipeRight;
@@ -1303,7 +1652,9 @@ void loop() {
     } else if (in.tap && !wokeOnly) {
       const ui::MenuItem item = ui::menuHit(in.x, in.y);
       if (item != ui::MenuItem::None) board::vibrate(25);
-      if (item == ui::MenuItem::Spending) {
+      if (item == ui::MenuItem::Notifications) {
+        openNotifications(Mode::Menu);
+      } else if (item == ui::MenuItem::Spending) {
         mode = Mode::Spending;
         menuPressed = ui::MenuItem::None;
         dirty = true;
@@ -1314,15 +1665,114 @@ void loop() {
           mode = Mode::Dashboard;
           dirty = true;
         }
-      } else if (item == ui::MenuItem::WifiSetup) {
-        enterWifiPick();
-      } else if (item == ui::MenuItem::Connections) {
-        mode = Mode::Connections;
-        menuPressed = ui::MenuItem::None;
-        connPressed = ui::ConnItem::None;
-        forgetArmedAt = 0;
+      } else if (item == ui::MenuItem::Settings) {
+        mode = Mode::Settings;
+        settingsPage = SettingsPage::Root;
+        settingsPressed = -1;
         dirty = true;
       }
+    }
+  } else if (mode == Mode::Settings) {
+    const int under = in.pressed && !wokeOnly ? ui::settingsHit(in.px, in.py, settingsRows()) : -1;
+    if (under != settingsPressed) {
+      settingsPressed = under;
+      dirty = true;
+    }
+    if (!wokeOnly && (in.blue || in.swipeDown)) {
+      if (settingsPage == SettingsPage::Root) mode = Mode::Menu;
+      else settingsPage = SettingsPage::Root;
+      settingsPressed = -1;
+      dirty = true;
+    } else if (!wokeOnly && in.tap) {
+      const int row = ui::settingsHit(in.x, in.y, settingsRows());
+      if (row >= 0) {
+        board::vibrate(25);
+        settingsPressed = -1;
+        dirty = true;
+        if (settingsPage == SettingsPage::Root) {
+          constexpr SettingsPage pages[] = {SettingsPage::Alerts, SettingsPage::Display,
+                                            SettingsPage::Connections, SettingsPage::Sound};
+          settingsPage = pages[row];
+        } else if (settingsPage == SettingsPage::Alerts) {
+          if (row == 0) {
+            alertAudio = static_cast<AlertAudio>((static_cast<int>(alertAudio) + 1) % 3);
+            saveSetting("alertaudio", static_cast<int>(alertAudio));
+          } else {
+            alertQuietHours = !alertQuietHours;
+            saveSetting("alertquiet", alertQuietHours);
+          }
+        } else if (settingsPage == SettingsPage::Display && row == 0) {
+          brightStep = (brightStep + 1) % ui::kBrightSteps;
+          board::setBrightness(kBrightLevels[brightStep]);
+          saveSetting("bri", brightStep);
+        } else if (settingsPage == SettingsPage::Display) {
+          int at = 0;
+          for (int i = 0; i < kSleepChoiceN; i++) if (kSleepChoices[i] == deepSleepMin) at = i;
+          deepSleepMin = kSleepChoices[(at + 1) % kSleepChoiceN];
+          saveDeepSleep();
+          LOG_INF(TAG, "deep sleep: %d min", deepSleepMin);
+        } else if (settingsPage == SettingsPage::Connections) {
+          if (row == 0) {
+            mode = Mode::Connections;
+            connPressed = ui::ConnItem::None;
+            forgetArmedAt = 0;
+          } else enterWifiPick();
+        } else if (row == 0) {
+          changeVolume(volumeStep == ui::kVolumeSteps ? -ui::kVolumeSteps : 1);
+        } else if (row == 1) {
+          voiceOn = !voiceOn;
+          if (!voiceOn) voice::stop();
+          saveSetting("voc", voiceOn);
+        } else {
+          vibrationOn = !vibrationOn;
+          board::setVibration(vibrationOn);
+          saveSetting("vib", vibrationOn);
+        }
+      }
+    }
+  } else if (mode == Mode::Notifications) {
+    const int count = notificationInbox.count();
+    const int under = in.pressed && !wokeOnly ? ui::inboxListHit(in.px, in.py, notificationFirst, count) : -1;
+    if (under != inboxPressed) {
+      inboxPressed = under;
+      dirty = true;
+    }
+    if (!wokeOnly && in.blue) {
+      if (notificationReturnMode == Mode::Dashboard) closeOverlay();
+      else {
+        mode = notificationReturnMode;
+        dirty = true;
+      }
+    } else if (!wokeOnly && in.tap) {
+      const int hit = ui::inboxListHit(in.x, in.y, notificationFirst, count);
+      if (hit >= 0) {
+        notificationIndex = hit;
+        notificationPressed = ui::InboxItem::None;
+        mode = Mode::NotificationDetail;
+      } else if (hit == -2) notificationFirst = std::max(0, notificationFirst - 3);
+      else if (hit == -3) notificationFirst += 3;
+      if (hit != -1) dirty = true;
+    }
+  } else if (mode == Mode::NotificationDetail) {
+    const int count = notificationInbox.count();
+    const auto under = in.pressed && !wokeOnly ? ui::inboxHit(in.px, in.py, notificationIndex, count) : ui::InboxItem::None;
+    if (under != notificationPressed) {
+      notificationPressed = under;
+      dirty = true;
+    }
+    if (in.blue && !wokeOnly) {
+      mode = Mode::Notifications;
+      dirty = true;
+    } else if (!wokeOnly && in.tap) {
+      const auto item = ui::inboxHit(in.x, in.y, notificationIndex, count);
+      if (item == ui::InboxItem::Previous) --notificationIndex;
+      if (item == ui::InboxItem::Next) ++notificationIndex;
+      if (item == ui::InboxItem::Clear && notificationInbox.clear(notificationIndex)) {
+        notificationIndex = std::max(0, std::min(notificationIndex, count - 2));
+        notificationFirst = (notificationIndex / 3) * 3;
+        mode = Mode::Notifications;
+      }
+      if (item != ui::InboxItem::None) dirty = true;
     }
   } else if (mode == Mode::Connections) {
     const ui::ConnItem under = in.pressed && !wokeOnly ? ui::connHit(in.px, in.py) : ui::ConnItem::None;
@@ -1337,7 +1787,8 @@ void loop() {
       dirty = true;
     }
     if (in.blue || ((in.swipeDown || in.swipeUp) && !wokeOnly)) {
-      mode = Mode::Menu;  // back to the menu it came from
+      mode = Mode::Settings;
+      settingsPage = SettingsPage::Connections;
       dirty = true;
     } else if (in.tap && !wokeOnly) {
       const ui::ConnItem item = ui::connHit(in.x, in.y);
@@ -1551,6 +2002,7 @@ void loop() {
   updateMood();
   diag(3, 11);
   updateNet();
+  showPendingAlert(in);
   diag(3, 12);
 
   // Dashboards animate (about 30 fps on USB, 20 on battery, the Home face 15); setup and the
@@ -1564,7 +2016,9 @@ void loop() {
   }
   uint32_t interval;
   if (mode == Mode::Setup) interval = 2000;
-  else if (mode == Mode::Menu || mode == Mode::Quick || mode == Mode::WifiPick || mode == Mode::Detail) interval = 30000;
+  else if (mode == Mode::Menu || mode == Mode::Quick || mode == Mode::WifiPick || mode == Mode::Detail ||
+           mode == Mode::Notifications || mode == Mode::NotificationDetail || mode == Mode::Settings ||
+           mode == Mode::IncomingAlert) interval = 30000;
   // the Home face on battery: 15 fps is enough for blinks and glances and
   // saves charge (robot face home, 2026-11-27); on the desk (USB) the full 30
   else if (screen == ui::Screen::Home && mode == Mode::Dashboard) interval = board::onUsb() ? 30 : 66;

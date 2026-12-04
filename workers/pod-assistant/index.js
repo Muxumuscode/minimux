@@ -42,6 +42,7 @@
 //                       answers "my brain is not connected yet".
 
 import { setConfig, owner, ownerLine, possessive, tzName, tzOffsetMs, localDay, longLocal } from "./config.js";
+import { handleDashboardAlerts } from "./dashboard-alerts.js";
 import {
   loadMemory, memoryPrompt, recentMessages, afterAnswer, memorySummary, memoryExport, setProfile, forgetItem, listTodos,
   upcomingReminders, dueReminders, todoAction, listPending, decidePending, syncVectors, memorySpend,
@@ -1180,6 +1181,11 @@ export default {
   async fetch(req, env, ctx) {
     setConfig(env);
     const url = new URL(req.url);
+    if (url.pathname === "/dashboard-alerts") {
+      const key = req.headers.get("x-alert-token") || "";
+      const publisher = Boolean(env.DASHBOARD_ALERT_TOKEN) && sameString(key, env.DASHBOARD_ALERT_TOKEN);
+      return handleDashboardAlerts(req, env.MEM, tokenOk(req, env) || publisher, publisher);
+    }
     if (url.pathname === "/health") {
       // what the robot would try right now (no secrets here)
       const list = await getModelList(env, ctx).catch(() => fallbackList(env));

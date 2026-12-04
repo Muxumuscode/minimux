@@ -7,7 +7,7 @@ Hold the screen, ask a question, hear the answer. It remembers things, keeps
 to-dos and reminders, shows a clock, and can connect to Claude and to your
 Google calendar, tasks and mail.
 
-## Status today (2026-12-01, updated in the evening): please read this first
+## Status today (2026-12-03)
 
 MiniMux is a one-person project, shared early. This is exactly what you can and
 cannot do with it right now. The step-by-step guide is
@@ -21,13 +21,12 @@ with the personal values taken out):
 - Optional: your Google calendar, tasks and mail (it saves drafts, never sends), and
   a connector so Claude can read and write the same memory.
 - Dual boot: MiniMux next to the pod's trivia game.
+- Color-coded full-screen alerts over Bluetooth, a persistent Notifications inbox, and a tap-to-open counter.
+  Alerts stay in the inbox until cleared. Menus include configurable sleep timing, quiet hours, and chime or spoken alert categories.
 
-**Builds, but has not been run from this repo yet:**
-- The exact public set-up (no dashboard pages, no SAM voice): the firmware builds from a
-  clean copy of this repo (rebuilt from scratch on 2026-12-01 evening, 2.4 MB, fits the
-  slot), the Android app builds, and both Workers bundle. None of those public copies has
-  been flashed, installed or deployed by anyone yet; the author runs the same code with his
-  own settings.
+**Build and device testing:**
+- The author tested the updated alerts and inbox on his own pod and Android phone.
+  The standalone configuration with a fresh account and a custom alert publisher still needs an end-to-end hardware test.
 - **The build guide.** Nobody but the author has followed it. Expect gaps, and please
   open an issue ("I got stuck following the build guide") for each one.
 
@@ -36,12 +35,9 @@ with the personal values taken out):
    in the guide). It is byte-for-byte the bootloader running on the author's pod, but nobody
    else has flashed it yet, so the first-time dual-boot install (guide step 7c) is untested
    by anyone but him. Back up your own pod's flash first, as the guide says.
-2. **Battery.** With the screen off and the phone connected the pod drains about **6 to 8%
-   an hour**; with the phone's Bluetooth off the author measured about **2.7% an hour**. So
-   this version has **link sleep**: on battery, two minutes after the screen goes off the pod
-   turns its Bluetooth off, and turns it back on when you touch it (and for a short check-in
-   every 30 minutes). It is brand new and **has not been through a full battery test yet**.
-   Reminders and risk alerts can arrive late while the pod rests. Plan to charge it every day.
+2. **Battery.** Link rest reduced idle drain to about **4.6% per hour** in one run. The pod also supports
+   configurable deep sleep on battery. Waking with the blue or green button worked in a forced-sleep test.
+   Automatic overnight drain still needs validation. Alerts wait until the pod wakes and reconnects.
 3. **No page for your own data.** The pod's Risk and Solar pages only understand the
    author's own feed format. A page for your own numbers is planned, not built. Without a
    feed the pod shows the robot face and a clock (no weather, which comes from that feed).
@@ -53,8 +49,11 @@ with the personal values taken out):
 5. **Limits.** Android only (no iPhone), the M5Stack TriviaPOD only, the app is in English,
    and the guide has been written and checked on Windows only.
 
-**Next:** the battery test of link sleep, a page for your own data, a clearer "pod is
-resting" message in the app, and the first build by someone other than the author.
+## Roadmap and previews
+
+- [Joint MiniMux and Epaper Dash roadmap](android/PocketLink/design/ROADMAP.md)
+- [Today and Inbox prototype](android/PocketLink/design/today-inbox.html) with sample data. Download the file to try it in a browser.
+- [Connect your own alert publisher](docs/SHARED_ALERTS.md)
 
 ## What it looks like
 

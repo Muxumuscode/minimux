@@ -205,7 +205,11 @@ void runTodoAction(bool viaPhone) {
 
 void doFetch(bool viaPhone) {
   Snapshot next;
-  if (viaPhone) {
+  if (!cfg::kHasFeed) {
+    // A stock MiniMux can receive private alerts without a dashboard feed.
+    fetchGood = true;
+    if (!viaPhone) fetchDueWifi();
+  } else if (viaPhone) {
     char* body = nullptr;
     size_t n = 0;
     const int code = phone::request("device", "", nullptr, 0, 20000, &body, &n);
@@ -218,9 +222,33 @@ void doFetch(bool viaPhone) {
     if (fetchGood) fetchDueWifi();
   }
   if (fetchGood) {
-    snap = next;
-    why[0] = 0;
-    via = viaPhone ? Via::Phone : Via::Wifi;
+    if (board::light() != board::Light::Off) {
+      if (viaPhone) {
+        char* body = nullptr;
+        size_t n = 0;
+        const int code = phone::request("alerts", "", nullptr, 0, 5000, &body, &n);
+        if (code == 200 && body) {
+          next.sharedAlerts = data::appendAlerts(body, next);
+        }
+        LOG_INF(TAG, "private alerts via phone: HTTP %d, %d events", code, next.alertCount);
+        free(body);
+      } else {
+        String body;
+        const int code = wifiCall(cfg::kBrainUrlAlerts, nullptr, &body);
+        if (code == 200) {
+          next.sharedAlerts = data::appendAlerts(body.c_str(), next);
+        }
+        LOG_INF(TAG, "private alerts via Wi-Fi: HTTP %d, %d events", code, next.alertCount);
+      }
+    }
+    fetchGood = cfg::kHasFeed || next.sharedAlerts;
+    if (fetchGood) {
+      snap = next;
+      why[0] = 0;
+      via = viaPhone ? Via::Phone : Via::Wifi;
+    } else {
+      snprintf(why, sizeof(why), "private alert feed unavailable");
+    }
   }
 }
 

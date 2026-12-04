@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MiniMux Today and Inbox</title>
+<style>
+  :root { color-scheme: dark; font-family: "Segoe UI", system-ui, sans-serif; background:#07090c; color:#eff5fa; }
+  * { box-sizing:border-box; } body { margin:0; }
+  button { font:inherit; color:inherit; cursor:pointer; }
+  button:focus-visible { outline:2px solid #9beeff; outline-offset:4px; }
+  .frame { width:min(100%,520px); min-height:100dvh; margin:auto; background:#0b0e13; border-inline:1px solid #1d2934; display:flex; flex-direction:column; }
+  header { padding:22px 22px 16px; display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  .brand { display:flex; align-items:center; gap:9px; font-weight:720; letter-spacing:-.03em; }
+  .mark { width:22px; height:19px; border:1px solid #00d6ff; border-radius:7px; position:relative; box-shadow:0 0 10px #00d6ff30; }
+  .mark:after { content:""; position:absolute; width:3px; height:5px; top:6px; left:5px; border-radius:3px; background:#00d6ff; box-shadow:7px 0 #00d6ff; }
+  .preview { font-size:.75rem; color:#a7b6c7; }
+  main { padding:0 22px 25px; flex:1; }
+  h1 { margin:0 0 5px; font-size:clamp(2rem,8vw,3.2rem); line-height:1.04; letter-spacing:-.065em; }
+  h2 { font-size:1.12rem; margin:24px 0 12px; letter-spacing:-.02em; }
+  p { margin:0; line-height:1.48; }
+  .muted { color:#a7b6c7; font-size:.86rem; }
+  .brief { margin-top:24px; padding:20px; border-radius:23px; border:1px solid #274558; background:radial-gradient(ellipse at 92% 2%,#144554 0,transparent 60%),#101b25; }
+  .brief h2 { font-size:1.47rem; line-height:1.08; margin:8px 0 10px; }
+  .eyebrow { color:#9beeff; font-size:.72rem; letter-spacing:.12em; font-weight:700; text-transform:uppercase; }
+  .brief p { color:#c2d1df; font-size:.92rem; max-width:31ch; }
+  .brief-top { display:flex; justify-content:space-between; align-items:start; gap:10px; }
+  .robot { flex:none; width:66px; height:48px; margin-top:3px; border-radius:18px; border:1px solid #4ab6c8; display:flex; align-items:center; justify-content:center; gap:11px; background:#0a1d27; box-shadow:0 0 26px #00d6ff28; }
+  .robot i { height:15px; width:7px; border-radius:6px; background:#9beeff; box-shadow:0 0 12px #00d6ff75; }
+  .action { border:1px solid #31495b; border-radius:12px; background:#14222e; min-height:44px; padding:8px 13px; font-size:.85rem; font-weight:650; }
+  .brief .action { margin-top:16px; color:#9beeff; }
+  .device { margin-top:13px; padding:12px 14px; display:flex; gap:10px; align-items:center; border:1px solid #23313e; border-radius:15px; font-size:.85rem; }
+  .device strong { flex:none; }
+  .dot { width:7px; height:7px; border-radius:50%; background:#46dc82; flex:none; }
+  .summary { margin-top:17px; display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .summary > div { background:#121922; border:1px solid #222e3b; border-radius:15px; padding:12px; min-width:0; }
+  .summary strong { display:block; margin:5px 0 2px; font-size:.87rem; }
+  .row { display:grid; width:100%; grid-template-columns:37px 1fr auto; align-items:center; gap:11px; text-align:left; padding:13px 0; border:0; border-bottom:1px solid #242f3b; background:transparent; }
+  .row:last-child { border-bottom:0; }
+  .row:hover { background:#121922; }
+  .row strong { display:block; font-size:.92rem; margin-bottom:4px; }
+  .row .muted { font-size:.8rem; }
+  .token { display:grid; place-items:center; width:36px; height:36px; background:color-mix(in srgb,var(--accent) 12%,#121922); color:var(--accent); border:1px solid color-mix(in srgb,var(--accent) 32%,#121922); border-radius:11px; font-size:.87rem; font-weight:700; }
+  .chevron { color:#8297aa; font-size:1.2rem; }
+  .filters { display:flex; flex-wrap:wrap; gap:7px; margin:20px 0 3px; }
+  .filter { min-height:38px; padding:6px 12px; border-radius:30px; border:1px solid #2d3c4b; background:#111922; color:#c4d0dc; font-size:.8rem; }
+  .filter[aria-pressed="true"] { background:#12394a; border-color:#36778e; color:#a8f1ff; }
+  .nav { position:sticky; bottom:0; padding:9px 20px max(12px,env(safe-area-inset-bottom)); border-top:1px solid #25313c; background:#0e141c; display:flex; gap:8px; }
+  .nav button { flex:1; border:1px solid transparent; background:none; border-radius:12px; min-height:46px; color:#aabbca; font-weight:650; }
+  .nav button[aria-pressed="true"] { border-color:#284656; background:#162832; color:#a1f0ff; }
+  dialog { width:min(calc(100% - 32px),460px); max-height:87dvh; padding:21px; color:inherit; border:1px solid #334859; background:#121b25; border-radius:22px; }
+  dialog::backdrop { background:#000a; }
+  dialog h2 { margin:10px 0 9px; font-size:1.55rem; }
+  .receipt { margin:16px 0; border-top:1px solid #304150; padding-top:11px; }
+  .receipt div { padding:4px 0; }
+  .dialog-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:18px; }
+  .empty { margin:22px 0; color:#a7b6c7; }
+  @media(min-width:550px) { .frame { margin:18px auto; min-height:calc(100dvh - 36px); border-radius:26px; overflow:clip; } }
+</style>
+</head>
+<body>
+<div class="frame">
+  <header><div class="brand"><span class="mark" aria-hidden="true"></span>MiniMux</div><span class="preview">Design preview · sample data</span></header>
+  <main id="screen"></main>
+  <nav class="nav" aria-label="Main navigation">
+    <button id="today-tab" data-page="today" aria-pressed="true">Today</button>
+    <button id="inbox-tab" data-page="inbox" aria-pressed="false">Inbox</button>
+  </nav>
+</div>
+<dialog id="details" aria-labelledby="detail-title"></dialog>
+<script>
+const events = [
+  { id:'market', type:'Market', mark:'↘', color:'#ffb020', time:'9:12 AM', title:'BTC drop and risk-band shift',
+    preview:'Two related market events', description:'Bitcoin fell 8% in 24 hours, crossing the 7% notice threshold. The risk score also moved into a higher band.', source:'the dashboard risk feed', pod:true, urgent:true },
+  { id:'security', type:'Security', mark:'◆', color:'#ad98ff', time:'8:48 AM', title:'Protocol finding reviewed',
+    preview:'Reviewed finding available', description:'A reviewed protocol-security finding is ready to read. The live detail would identify the affected protocol, the check time, and the source.', source:'the dashboard protocol security', pod:false, urgent:true },
+  { id:'calendar', type:'Personal', mark:'◷', color:'#83dcfa', time:'10:30 AM', title:'Project check-in',
+    preview:'Starts in 20 minutes', description:'The next calendar event is a 30-minute project check-in. The live detail would open its Calendar entry.', source:'Google Calendar', pod:true, urgent:false },
+  { id:'solar', type:'Solar', mark:'☼', color:'#72dea6', time:'7:45 AM', title:'Solar output below baseline',
+    preview:'Cloud cover may explain the dip', description:'Output is below the usual range for this time of day. Compare inverter status with the local cloud cover before treating this as a fault.', source:'Epaper Dash solar monitor', pod:true, urgent:false },
+  { id:'weather', type:'Weather', mark:'ϟ', color:'#79bcff', time:'7:30 AM', title:'Thunderstorm notice',
+    preview:'Lightning and heavy rain possible', description:'A sample weather notice from the desk dashboard. A live card would show its area and when the observation was made.', source:'Epaper Dash weather monitor', pod:false, urgent:false },
+];
+const state = { page:'today', filter:'Recent', cleared:new Set(), snoozed:new Set() };
+const screen = document.querySelector('#screen');
+const dialog = document.querySelector('#details');
+let detailTrigger = null;
+
+function row(e) {
+  return `<button class="row" data-event="${e.id}">
+    <span class="token" style="--accent:${e.color}" aria-hidden="true">${e.mark}</span>
+    <span><strong>${e.title}</strong><span class="muted">${e.preview} · ${e.time}</span></span>
+    <span class="chevron" aria-hidden="true">›</span></button>`;
+}
+
+function render() {
+  const active = events.filter(e => !state.cleared.has(e.id) && !state.snoozed.has(e.id));
+  document.querySelector('#today-tab').setAttribute('aria-pressed', String(state.page === 'today'));
+  const inboxTab = document.querySelector('#inbox-tab');
+  inboxTab.setAttribute('aria-pressed', String(state.page === 'inbox'));
+  inboxTab.textContent = active.length ? 'Inbox · ' + active.length : 'Inbox';
+  if (state.page === 'today') {
+    const attention = active.filter(e => e.urgent);
+    screen.innerHTML = `<h1>Today</h1><p class="muted">Thursday, December 3</p>
+      <section class="brief" aria-label="Daily brief">
+        <div class="brief-top"><div><span class="eyebrow">Your brief</span><h2>What changed</h2></div><span class="robot" aria-hidden="true"><i></i><i></i></span></div>
+        <p>${attention.length === 2 ? 'BTC dropped and the risk score crossed a band. A reviewed security finding is ready.' : attention.length ? 'One item still needs your attention.' : 'You’re caught up on priority alerts.'}</p>
+        <button class="action" data-page="inbox">Open inbox</button>
+      </section>
+      <div class="device"><span class="dot" aria-hidden="true"></span><strong>Pod connected</strong><span class="muted">Bluetooth · 82% · just now</span></div>
+      <div class="summary"><div><span class="muted">Next event</span><strong>Project check-in</strong><span class="muted">10:30 AM</span></div><div><span class="muted">Priority task</span><strong>Review security finding</strong><span class="muted">Due today</span></div></div>
+      <h2>Needs attention</h2>${attention.map(row).join('') || '<p class="empty">No priority alerts.</p>'}`;
+    return;
+  }
+  const filters = ['Recent','Priority','Snoozed','Cleared'];
+  const list = state.filter === 'Cleared' ? events.filter(e => state.cleared.has(e.id)) :
+    state.filter === 'Snoozed' ? events.filter(e => state.snoozed.has(e.id)) :
+    state.filter === 'Priority' ? active.filter(e => e.urgent) : active;
+  screen.innerHTML = `<h1>Inbox</h1><p class="muted">Alerts from your connected services</p><div class="filters" aria-label="Filter alerts">${filters.map(f =>
+    `<button class="filter" data-filter="${f}" aria-pressed="${f === state.filter}">${f}</button>`).join('')}</div>
+    ${list.map(row).join('') || '<p class="empty">No alerts in this view.</p>'}`;
+}
+
+function openEvent(id) {
+  const e = events.find(item => item.id === id);
+  if (!e) return;
+  const cleared = state.cleared.has(id), snoozed = state.snoozed.has(id);
+  dialog.innerHTML = `<span class="eyebrow">${e.type} · ${e.time}</span><h2 id="detail-title">${e.title}</h2>
+    <p>${e.description}</p><p class="muted" style="margin-top:9px">Source · ${e.source}</p>
+    <div class="receipt"><div>✓ Received on phone</div><div>${e.pod ? '✓ Delivered to pod' : '○ Waiting for pod delivery'}</div>
+    ${cleared ? '<div>✓ Cleared</div>' : snoozed ? '<div>○ Snoozed in this preview</div>' : ''}</div>
+    <div class="dialog-actions">${cleared ? `<button class="action" data-restore="${e.id}">Restore</button>` :
+      `${snoozed ? `<button class="action" data-restore="${e.id}">Unsnooze</button>` : `<button class="action" data-snooze="${e.id}">Snooze</button>`}<button class="action" data-clear="${e.id}">Clear</button>`}
+      <button class="action" data-close autofocus>Close</button></div>`;
+  dialog.showModal();
+}
+
+dialog.addEventListener('close', () => {
+  if (detailTrigger?.isConnected) detailTrigger.focus();
+  else document.querySelector('#' + state.page + '-tab').focus();
+});
+document.addEventListener('click', e => {
+  const button = e.target.closest('button');
+  if (!button) return;
+  const a = button.dataset;
+  if (a.page) { state.page = a.page; render(); window.scrollTo(0,0); }
+  else if (a.filter) { state.filter = a.filter; render(); screen.querySelector('[aria-pressed="true"]')?.focus(); }
+  else if (a.event) { detailTrigger = button; openEvent(a.event); }
+  else if ('close' in a) dialog.close();
+  else if (a.clear || a.snooze || a.restore) {
+    if (a.clear) { state.snoozed.delete(a.clear); state.cleared.add(a.clear); }
+    if (a.snooze) state.snoozed.add(a.snooze);
+    if (a.restore) { state.cleared.delete(a.restore); state.snoozed.delete(a.restore); }
+    render();
+    dialog.close();
+  }
+});
+render();
+</script>
+</body>
+</html>

@@ -76,6 +76,7 @@ class LinkService : Service() {
         val ALLOWED: Map<String, String> = buildMap {
             if (BuildConfig.FEED_URL.isNotEmpty()) put("device", BuildConfig.FEED_URL)
             put("ask", BuildConfig.BRAIN_URL + "/ask")
+            put("alerts", BuildConfig.BRAIN_URL + "/dashboard-alerts")
             put("speak", BuildConfig.BRAIN_URL + "/speak")
             // Phase 2b: the pod marks a reminder done or snoozed ("p": "12/done")
             put("todo", BuildConfig.BRAIN_URL + "/todos/")

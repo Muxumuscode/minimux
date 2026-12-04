@@ -29,6 +29,14 @@ int batteryMv();  // the battery voltage, in millivolts
 void applyPower();
 // Shows charging on the LED next to the USB port. Call it in each loop.
 void updateChargeLed();
+// Deep sleep (2026-12-02): the chip stops and only the blue (GPIO2) or green (GPIO1) button wakes it, with a
+// restart. Returns false, and does not sleep, when it cannot arm the wake-up (a button is held down, or the
+// wake-up pins are refused). The caller stops Wi-Fi, Bluetooth and recording first. After the wake the program
+// starts from setup() again: wokeFromDeepSleep() tells it so, and deepSleepSeconds() how long it slept
+// (0 when the clock is unknown).
+bool deepSleep();
+bool wokeFromDeepSleep();
+uint32_t deepSleepSeconds();
 // Cuts the power. Call it only on battery: with USB, the M5PM1 cuts only the display. Restarts if the cut fails.
 void powerOff();
 // Puts the BMI270 into suspend mode. M5.begin() turns on its accelerometer and gyroscope.

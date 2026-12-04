@@ -55,6 +55,33 @@ bool fetch(Snapshot& out, char* why, size_t whyLen) {
   return parse(body.c_str(), out, why, whyLen);
 }
 
+static void readAlerts(JsonArrayConst events, Snapshot& s) {
+  for (JsonObjectConst event : events) {
+    if (s.alertCount == Snapshot::kAlertCapacity) break;
+    const char* id = event["id"] | "";
+    const char* text = event["text"] | "";
+    const char* severity = event["severity"] | "";
+    const int64_t expiresAt = event["expiresAt"] | 0LL;
+    if (!*id || strlen(id) >= sizeof(DashboardAlert::id) || strchr(id, '\n') || !*text || expiresAt <= 0 ||
+        (strcmp(severity, "notice") && strcmp(severity, "alert"))) continue;
+    auto& alert = s.alerts[s.alertCount++];
+    copyStr(alert.id, sizeof(alert.id), id);
+    copyStr(alert.text, sizeof(alert.text), text);
+    alert.expiresAt = expiresAt;
+    alert.urgent = strcmp(severity, "alert") == 0;
+    copyStr(alert.title, sizeof(alert.title), event["title"] | "");
+    copyStr(alert.category, sizeof(alert.category), event["category"] | "");
+  }
+}
+
+bool appendAlerts(const char* body, Snapshot& out) {
+  JsonDocument doc;
+  if (deserializeJson(doc, body) || !doc["alerts"].is<JsonArrayConst>()) return false;
+  out.alertServerTime = doc["now"] | 0LL;
+  readAlerts(doc["alerts"].as<JsonArrayConst>(), out);
+  return true;
+}
+
 bool parse(const char* body, Snapshot& out, char* why, size_t whyLen) {
   JsonDocument doc;
   const DeserializationError err = deserializeJson(doc, body);
@@ -65,6 +92,7 @@ bool parse(const char* body, Snapshot& out, char* why, size_t whyLen) {
   }
 
   Snapshot s;
+  readAlerts(doc["alerts"].as<JsonArrayConst>(), s);
   s.chk = doc["chk"] | 0LL;
   s.score = doc["score"] | -1;
   s.bandIndex = doc["band"]["i"] | -1;
