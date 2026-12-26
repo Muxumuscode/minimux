@@ -105,6 +105,13 @@ to it ("dual boot"). **First read your own device's flash with `esptool
 read-flash` and keep the file safe**, so you can always go back. See
 `pod/README.md`.
 
+## Related projects
+
+- **[InkMux](https://github.com/Muxumuscode/InkMux)**: e-reader firmware with a reading companion, also called MiniMux. It answers questions about
+  the book you're reading and keeps a spoiler-safe recap. It is separate from this gadget; neither needs the other.
+
+Everything else I'm building is on [projects.maxmetrics.org](https://projects.maxmetrics.org).
+
 ## Licence
 
 Code: GPL-3.0-or-later. 3D files: CC BY-SA 4.0. Credits and a "not
