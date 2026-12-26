@@ -67,6 +67,10 @@ vibration and voice.
 
 <img src="pod/docs/screens/phase7b-quick.png" alt="The quick settings screen" width="260">
 
+The phone app, MiniMux Link: tap to talk, or type.
+
+<img src="pod/docs/screens/phone-app.png" alt="The phone app's MiniMux screen, with the robot face, a Tap to talk button and a message box" width="260">
+
 ## What is here
 
 | Folder | What it is |
