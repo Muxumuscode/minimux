@@ -49,6 +49,15 @@ with the personal values taken out):
 5. **Limits.** Android only (no iPhone), the M5Stack TriviaPOD only, the app is in English,
    and the guide has been written and checked on Windows only.
 
+## How it's tested
+
+MiniMux is used every day on the author's own gadget, phone and watch, and changes start there, not here. The working copy behind this repository has 176 automatic tests
+for the brain and 147 for the phone app (2026-12-29), and speed, battery and Bluetooth are measured on the real devices, not guessed.
+Those tests are not in this repository yet, and this copy is older than the working one. The status above says plainly what works and what nobody has tried.
+
+**Newer in the working copy, not here yet:** a watch app and watch face, "tell me when" alerts for news you are waiting for, a morning and evening recap,
+"recent changes" with undo for its memory, and a faster first voice.
+
 ## Roadmap and previews
 
 - [Joint MiniMux and Epaper Dash roadmap](android/PocketLink/design/ROADMAP.md)
